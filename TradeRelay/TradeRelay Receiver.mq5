@@ -14,7 +14,7 @@ UseCustomOrderComment, by a record kept in the terminal's global variables).
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.00"
+#property version     "2.10"
 #property description "Copies trades from a TradeRelay Sender on the same computer."
 
 #include <Trade\Trade.mqh>
@@ -158,10 +158,16 @@ input int      MaxTradesPerDay_FromCopier       = 0;         // The same, counti
 input int      MaxLosingTradesPerDay_Total      = 0;         // Skip new trades after this many losing trades today (0 = off)
 input int      MaxLosingTradesPerDay_FromCopier = 0;         // The same, counting only this receiver's trades
 
+input group "=== Dashboard ==="
+input bool   ShowDashboard                    = true;        // Show the dashboard on the chart (click it to collapse)
+input ENUM_DASHBOARD_CORNER DashboardCorner   = DASHBOARD_TOP_LEFT; // Dashboard position
+input int    DashboardScale                   = 100;         // Dashboard size in %, e.g. 125 or 150 on high-resolution screens
+input string UserDescription                  = "";          // Description shown on the dashboard
+input color  BackgroundColour                 = C'24,28,36';    // Dashboard background colour
+input color  LabelColour                      = C'228,232,238'; // Dashboard text colour
+input color  AccentColour                     = C'32,201,151';  // Dashboard accent colour
+
 input group "=== Alerts and notifications ==="
-input string UserDescription                  = "";          // Description shown on the chart
-input color  BackgroundColour                 = C'0,0,205';  // Panel background colour
-input color  LabelColour                      = clrWhite;    // Panel text colour
 input bool   NewOrders_AlertOnScreen          = false;       // Pop-up alert when a trade is copied
 input bool   NewOrders_AlertByEmail           = false;       // Email when a trade is copied
 input bool   ClosedOrders_AlertOnScreen       = false;       // Pop-up alert when a copy closes
@@ -184,7 +190,6 @@ input string NoHeartbeat_ScreenAlertText      = "No heartbeat for TradeRelay rec
 input string NoHeartbeat_EmailSubjectLine     = "No heartbeat for TradeRelay receiver on account {ACC}";
 input string NoHeartbeat_EmailBody            = "No heartbeat for TradeRelay receiver on account {ACC}";
 
-#define PANEL_PREFIX "TRR_"
 
 
 struct SenderSymbol {
@@ -223,6 +228,7 @@ struct ReceiverCopy {
    double   tp;
    datetime openTime;
    string   comment;
+   double   profit;            // floating profit + swap, for positions
 };
 
 // Details for alert text
@@ -302,9 +308,18 @@ datetime       glStartTime = 0;
 string         glLogged[];
 datetime       glLastCleanup = 0;
 datetime       glLastLogReset = 0;
-ulong          glLastPanel = 0;
-string         glStatus = "";
 string         glLastAction = "";
+
+// Dashboard
+CDashboard     glDashboard;
+ulong          glLastPanel = 0;
+string         glStatus = "Starting";
+string         glStatusBadge = "Starting";
+int            glStatusLevel = DASH_NEUTRAL;
+double         glClosedToday = 0;
+ulong          glClosedTodayTime = 0;
+string         glSettingLabels[];
+string         glSettingValues[];
 
 
 int OnInit()
@@ -324,15 +339,27 @@ int OnInit()
    glLastCleanup = TimeLocal();
    glLastLogReset = TimeLocal();
    EventSetMillisecondTimer(MathMax(50, PollIntervalMs));
-   glStatus = "Starting";
-   ShowPanel();
+
+   BuildSettingsSummary();
+   glDashboard.Init("TradeRelayReceiver", "TradeRelay Receiver", "v" + TR_VERSION, DashboardCorner, DashboardScale,
+                    BackgroundColour, LabelColour, AccentColour);
+   SetStatus("Starting", "Starting", DASH_NEUTRAL);
    return INIT_SUCCEEDED;
 }
 
 void OnDeinit(const int reason)
 {
    EventKillTimer();
-   RemovePanel(PANEL_PREFIX);
+   glDashboard.Destroy();
+}
+
+// Clicking the dashboard collapses or expands it
+void OnChartEvent(const int id, const long& lparam, const double& dparam, const string& sparam)
+{
+   if (id == CHARTEVENT_OBJECT_CLICK && glDashboard.IsPanel(sparam)) {
+      glDashboard.ToggleCollapsed();
+      ShowPanel(true);
+   }
 }
 
 void OnTimer()
@@ -345,7 +372,7 @@ void OnTimer()
 
    string reason = "";
    if (!CanTrade(reason)) {
-      SetStatus("Paused: " + reason);
+      SetStatus("Paused: " + reason, "Paused", DASH_WARNING);
       return;
    }
 
@@ -353,23 +380,23 @@ void OnTimer()
    CheckAccountProtection();
    if (glHalted) {
       CloseAllCopies();
-      SetStatus("TRADING STOPPED: " + glHaltReason + ". Re-attach the EA to restart.");
+      SetStatus("Stopped and closed its trades: " + glHaltReason + ". Re-attach the EA to restart.", "Stopped", DASH_ERROR);
       return;
    }
    ApplyTrailingStops();
 
    // Never close anything on the strength of an old or incomplete snapshot
    if (!haveSnapshot) {
-      SetStatus("Waiting for a sender on channel \"" + Channel + "\"");
+      SetStatus("Waiting for a sender on channel \"" + Channel + "\"", "Waiting", DASH_WARNING);
       return;
    }
    long age = (long)TimeGMT() - glSnapTime;
    if (age > MaxHeartbeatAgeSeconds) {
-      SetStatus(StringFormat("Paused: the sender hasn't updated for %I64d seconds", age));
+      SetStatus(StringFormat("Paused: the sender hasn't updated for %I64d seconds", age), "Paused", DASH_WARNING);
       return;
    }
    if (!glSnapReady) {
-      SetStatus("Paused: the sender is disconnected, starting up or stopped");
+      SetStatus("Paused: the sender is disconnected, starting up or stopped", "Paused", DASH_WARNING);
       return;
    }
 
@@ -377,12 +404,12 @@ void OnTimer()
    if (glSnapLogin != glLockedLogin) {
       string msg = StringFormat("Paused: the sender switched from account #%I64d to #%I64d. Re-attach the receiver to accept the new account.", glLockedLogin, glSnapLogin);
       if (LogOnce("login" + IntegerToString(glSnapLogin), msg)) Alert("TradeRelay Receiver: " + msg);
-      SetStatus(msg);
+      SetStatus(msg, "Paused", DASH_ERROR);
       return;
    }
 
    Synchronise();
-   SetStatus(StringFormat("Copying from #%I64d", glSnapLogin));
+   SetStatus(StringFormat("Copying trades from #%I64d", glSnapLogin), "Copying", DASH_OK);
 }
 
 
@@ -674,6 +701,7 @@ void CollectCopies()
       glCopies[idx].tp = PositionGetDouble(POSITION_TP);
       glCopies[idx].openTime = (datetime)PositionGetInteger(POSITION_TIME);
       glCopies[idx].comment = comment;
+      glCopies[idx].profit = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP);
    }
 
    int ctOrders = OrdersTotal();
@@ -711,6 +739,7 @@ int AddCopy(ulong ticket, ulong senderId, bool isPending, int type, string symbo
    glCopies[idx].isLinkedOrder = false;
    glCopies[idx].type = type;
    glCopies[idx].symbol = symbol;
+   glCopies[idx].profit = 0;
    return idx;
 }
 
@@ -729,6 +758,7 @@ void CopyRecord(ReceiverCopy& to, ReceiverCopy& from)
    to.tp = from.tp;
    to.openTime = from.openTime;
    to.comment = from.comment;
+   to.profit = from.profit;
 }
 
 bool HasCopy(ulong senderId)
@@ -2258,22 +2288,283 @@ bool LogOnce(string key, string message)
    return true;
 }
 
-void SetStatus(string status)
+/* *************************************************************************************
+Dashboard
+************************************************************************************* */
+
+void SetStatus(string status, string badge, int level)
 {
    glStatus = status;
-   ShowPanel();
+   glStatusBadge = badge;
+   glStatusLevel = level;
+   ShowPanel(false);
 }
 
-void ShowPanel()
+// This receiver's closed profit today, refreshed every 5 seconds
+double ClosedProfitToday()
 {
-   if (GetTickCount64() - glLastPanel < 500) return;
+   if (glClosedTodayTime == 0 || GetTickCount64() - glClosedTodayTime >= 5000) {
+      glClosedToday = RealisedProfitSince(BrokerDayStart(), true);
+      glClosedTodayTime = GetTickCount64();
+   }
+   return glClosedToday;
+}
+
+void ShowPanel(bool force)
+{
+   if (!ShowDashboard) return;
+   if (!force && GetTickCount64() - glLastPanel < 500) return;
    glLastPanel = GetTickCount64();
 
-   string lines[];
-   AddLine(lines, "TradeRelay Receiver" + (UserDescription != "" ? "  -  " + UserDescription : ""));
-   AddLine(lines, "Channel: " + Channel + "   Magic: " + IntegerToString(glMagic));
-   AddLine(lines, glStatus);
-   AddLine(lines, StringFormat("Sender trades: %d   Copies: %d", ArraySize(glSnapItems), ArraySize(glCopies)));
-   if (glLastAction != "") AddLine(lines, "Last: " + glLastAction);
-   DrawPanel(PANEL_PREFIX, lines, glHalted ? clrFireBrick : BackgroundColour, LabelColour);
+   string account = "#" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
+   glDashboard.Begin(Joined(UserDescription, Joined(account, "channel " + Channel)), glStatusBadge, glStatusLevel);
+
+   glDashboard.Section("Live");
+   glDashboard.Row("Status", glStatus, glStatusLevel == DASH_OK ? clrNONE : DashLevelColour(glStatusLevel));
+
+   if (glSnapTime > 0) {
+      long age = (long)TimeGMT() - glSnapTime;
+      glDashboard.Row("Sender", "#" + IntegerToString(glSnapLogin) + Sep() + "updated " + TimeAgo(age),
+                      age > MaxHeartbeatAgeSeconds ? DashLevelColour(DASH_WARNING) : clrNONE);
+   } else {
+      glDashboard.Row("Sender", "Not found yet", DashLevelColour(DASH_WARNING));
+   }
+
+   int ctItems = ArraySize(glSnapItems);
+   int ctCopies = ArraySize(glCopies);
+   glDashboard.Row("Trades", IntegerToString(ctItems) + " from the sender" + Sep() + IntegerToString(ctCopies) + " copied here");
+
+   double open = 0;
+   for (int i = 0; i < ctCopies; i++) open += glCopies[i].profit;
+   double closed = ClosedProfitToday();
+   string currency = " " + AccountInfoString(ACCOUNT_CURRENCY);
+   glDashboard.Row("Open P/L", SignedMoney(open) + currency, PnlColour(open));
+   glDashboard.Row("Closed today", SignedMoney(closed) + currency, PnlColour(closed));
+
+   glDashboard.Section("Settings");
+   for (int i = 0; i < ArraySize(glSettingLabels); i++) glDashboard.Row(glSettingLabels[i], glSettingValues[i]);
+
+   if (glLastAction != "") {
+      glDashboard.Section("Last action");
+      glDashboard.Text(glLastAction);
+   }
+   glDashboard.Render();
+}
+
+void AddSetting(string label, string value)
+{
+   if (value == "") return;
+   int sz = ArraySize(glSettingLabels);
+   ArrayResize(glSettingLabels, sz + 1);
+   ArrayResize(glSettingValues, sz + 1);
+   glSettingLabels[sz] = label;
+   glSettingValues[sz] = value;
+}
+
+string Times()
+{
+   return ShortToString(0x00D7);
+}
+
+string Pips(double value)
+{
+   return Num(value, 1) + " pips";
+}
+
+// "0.1-5", "0.1+" or "up to 5"
+string RangeText(double low, double high)
+{
+   if (low > 0 && high > 0) return Num(low) + "-" + Num(high);
+   if (low > 0) return Num(low) + "+";
+   return "up to " + Num(high);
+}
+
+string LotSizingText()
+{
+   switch (LotSizing) {
+      case LOTS_FIXED:             return "Fixed " + Num(FixedLotSize) + " lots";
+      case LOTS_RISK_FACTOR:       return "Sender lots " + Times() + " account ratio " + Times() + " " + Num(RiskFactor)
+                                          + (CalculateRiskFactorFromBalance ? " (balance)" : " (equity)");
+      case LOTS_EQUITY_PER_LOT:    return "1 lot per " + Money(EquityPerLot, 0) + " of equity";
+      case LOTS_BALANCE_PER_LOT:   return "1 lot per " + Money(BalancePerLot, 0) + " of balance";
+      case LOTS_CASH_RISK_FIXED:   return "Risk " + Money(CashRiskFixed) + " per trade, incl. commission";
+      case LOTS_CASH_RISK_EQUITY:  return "Risk " + Num(CashRiskPercent) + "% of equity per trade, incl. commission";
+      case LOTS_CASH_RISK_BALANCE: return "Risk " + Num(CashRiskPercent) + "% of balance per trade, incl. commission";
+      case LOTS_NOTIONAL:          return Money(NotionalDepositVolume, 0) + " notional per trade";
+   }
+   return "Sender lots " + Times() + " " + Num(LotSizeMultiplier);
+}
+
+string BufferText()
+{
+   string spread = "";
+   if (SpreadBuffer == SPREAD_BUFFER_DIFFERENCE) spread = "extra spread over the sender";
+   if (SpreadBuffer == SPREAD_BUFFER_FULL) spread = "full spread";
+
+   string commission = "";
+   if (CommissionBuffer == COMMISSION_BUFFER_FULL) commission = "commission";
+   if (CommissionBuffer == COMMISSION_BUFFER_DIFFERENCE) commission = "extra commission over the sender";
+
+   string text = spread;
+   if (commission != "") text = (text == "") ? commission : text + " + " + commission;
+   if (text == "") return "Off";
+
+   text = Capitalised(text);
+   if (CommissionBuffer != COMMISSION_BUFFER_NONE && DefaultCommissionPerLot > 0) text = Joined(text, "default " + Num(DefaultCommissionPerLot) + "/lot");
+   if (!BufferOnSenderModify) text = Joined(text, "first s/l only");
+   return text;
+}
+
+string EntryText()
+{
+   string text;
+   if (EntryOffsetPips != 0) {
+      text = (EntryOffsetPips > 0 ? "Stop" : "Limit") + " order " + Pips(MathAbs(EntryOffsetPips)) + " from the sender's entry";
+   } else if (TradeAllOrdersAtMarket) {
+      text = "Always at market";
+   } else {
+      text = "At market within " + Pips(AllowSlippagePips) + " of the sender";
+      if (PlaceLimitOrderIfSlipped) {
+         text += ", else a limit order" + (LimitOrderExpirationMinutes > 0 ? " for " + IntegerToString(LimitOrderExpirationMinutes) + " min" : "");
+      } else {
+         text += ", else skipped";
+      }
+   }
+   if (ImmediateCloseOnSlippagePips > 0) text = Joined(text, "closed if it fills " + Pips(ImmediateCloseOnSlippagePips) + " worse");
+   if (!CopyPendingOrders) text = Joined(text, "pending orders not copied");
+   if (MaxSignalAgeSeconds > 0) text = Joined(text, "only signals under " + IntegerToString(MaxSignalAgeSeconds) + "s old");
+   return text;
+}
+
+string StopLossText()
+{
+   if (TrailingStopPips > 0) return "Trailing " + Pips(TrailingStopPips);
+   if (FixedSLPips > 0) return "Fixed " + Pips(FixedSLPips);
+
+   string text = InvertTrades ? "Sender's t/p (inverted)" : "Sender's s/l";
+   if (MinSLPips > 0) text = Joined(text, "at least " + Pips(MinSLPips));
+   if (MaxSLPips > 0) text = Joined(text, "at most " + Pips(MaxSLPips));
+   if (!MirrorSLandTPChanges) text = Joined(text, "later changes not copied");
+   return text;
+}
+
+string TakeProfitText()
+{
+   if (FixedTPPips > 0) return "Fixed " + Pips(FixedTPPips);
+
+   string text = InvertTrades ? "Sender's s/l (inverted)" : "Sender's t/p";
+   if (MaxTPPips > 0) text = Joined(text, "at most " + Pips(MaxTPPips));
+   if (!MirrorSLandTPChanges) text = Joined(text, "later changes not copied");
+   return text;
+}
+
+string ExitsText()
+{
+   string text = "";
+   if (IgnoreAllExitSignals) text = "the sender's closes are ignored";
+   else if (PreventPartialExits) text = "a partial close closes the whole copy";
+   else if (IgnorePartialExits) text = "partial closes ignored";
+   if (RequireSenderFillWithinMinutes > 0) text = Joined(text, "unmatched pending fills closed after " + IntegerToString(RequireSenderFillWithinMinutes) + " min");
+   int ctIgnored = ArraySize(glIgnoredTickets);
+   if (ctIgnored > 0) text = Joined(text, IntegerToString(ctIgnored) + (ctIgnored == 1 ? " ticket" : " tickets") + " left alone");
+   return Capitalised(text);
+}
+
+string FiltersText()
+{
+   string text = "";
+   if (IgnoreNewEntrySignals) text = "NO NEW TRADES";
+   if (ArraySize(glPermittedSymbols) > 0) {
+      string symbols = "";
+      for (int i = 0; i < ArraySize(glPermittedSymbols); i++) symbols += (i > 0 ? ", " : "") + glPermittedSymbols[i];
+      text = Joined(text, (glPermittedExclude ? "not " : "only ") + symbols);
+   }
+   if (BuySellOnly == BUYSELL_BUYS_ONLY) text = Joined(text, "buys only");
+   if (BuySellOnly == BUYSELL_SELLS_ONLY) text = Joined(text, "sells only");
+   if (MaxSpreadPips > 0) text = Joined(text, "spread up to " + Pips(MaxSpreadPips));
+   if (MinSenderLotSize > 0 || MaxSenderLotSize > 0) text = Joined(text, "sender lots " + RangeText(MinSenderLotSize, MaxSenderLotSize));
+   if (IgnoreOrdersSmallerThanLots > 0 || IgnoreOrdersLargerThanLots > 0) text = Joined(text, "lots " + RangeText(IgnoreOrdersSmallerThanLots, IgnoreOrdersLargerThanLots));
+   if (CheckForExistingPosition == EXISTING_ANY) text = Joined(text, "one trade per symbol");
+   if (CheckForExistingPosition == EXISTING_SAME_DIRECTION) text = Joined(text, "one trade per symbol and direction");
+   return Capitalised(text);
+}
+
+string HoursText()
+{
+   string text = Trim(IncludeTradingTimes);
+
+   string names[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+   string days[7];
+   days[0] = Sunday_TradingTimes;
+   days[1] = Monday_TradingTimes;
+   days[2] = Tuesday_TradingTimes;
+   days[3] = Wednesday_TradingTimes;
+   days[4] = Thursday_TradingTimes;
+   days[5] = Friday_TradingTimes;
+   days[6] = Saturday_TradingTimes;
+   for (int i = 0; i < 7; i++) {
+      string day = Trim(days[i]);
+      if (day != "" && day != "00:00-23:59" && day != "0:00-23:59" && day != "0-23") text = Joined(text, names[i] + " " + day);
+   }
+   return (text == "") ? "" : text + " (broker time)";
+}
+
+string ProtectionText()
+{
+   string text = "";
+   if (StopTradingBelowEquity > 0) text = Joined(text, "stop below " + Money(StopTradingBelowEquity, 0) + " equity");
+   if (StopTradingAtDrawdownPercent != 0) {
+      text = Joined(text, "stop at -" + Num(MathAbs(StopTradingAtDrawdownPercent)) + "% drawdown" + (CalculateProfitFromOwnOrdersOnly ? " of its own trades" : ""));
+   }
+   if (MaxCashRiskPerTrade > 0) text = Joined(text, "max risk " + Money(MaxCashRiskPerTrade) + " per trade");
+   if (MaxOpenOrders_Total > 0) text = Joined(text, "max " + IntegerToString(MaxOpenOrders_Total) + " open");
+   if (MaxOpenOrders_FromCopier > 0) text = Joined(text, "max " + IntegerToString(MaxOpenOrders_FromCopier) + " copies open");
+   if (MaxTradesPerDay_Total > 0) text = Joined(text, IntegerToString(MaxTradesPerDay_Total) + " trades a day");
+   if (MaxTradesPerDay_FromCopier > 0) text = Joined(text, IntegerToString(MaxTradesPerDay_FromCopier) + " copies a day");
+   if (MaxLosingTradesPerDay_Total > 0) text = Joined(text, IntegerToString(MaxLosingTradesPerDay_Total) + " losses a day");
+   if (MaxLosingTradesPerDay_FromCopier > 0) text = Joined(text, IntegerToString(MaxLosingTradesPerDay_FromCopier) + " losing copies a day");
+   return (text == "") ? "Off" : Capitalised(text);
+}
+
+string OptionsText()
+{
+   string text = "magic " + IntegerToString(glMagic);
+   if (InvertTrades) text = Joined(text, "trades inverted");
+   if (UseCustomOrderComment != "") text = Joined(text, "comment \"" + UseCustomOrderComment + "\"");
+   else if (UseOriginalOrderComments) text = Joined(text, "sender's comments");
+   if (ArraySize(glMapSender) > 0) text = Joined(text, IntegerToString(ArraySize(glMapSender)) + " symbol mappings");
+   if (Trim(ForexSymbolSuffix) != "") text = Joined(text, "forex suffix " + Trim(ForexSymbolSuffix));
+   if (ArraySize(glPipSymbols) > 0) text = Joined(text, "custom pip sizes");
+   if (NewOrders_AlertByEmail || ClosedOrders_AlertByEmail || RejectedOrders_AlertByEmail || Problems_AlertByEmail || NoHeartbeat_AlertByEmail) {
+      text = Joined(text, "email alerts");
+   }
+   return Capitalised(text);
+}
+
+// The main settings, in words, for the dashboard
+void BuildSettingsSummary()
+{
+   ArrayResize(glSettingLabels, 0);
+   ArrayResize(glSettingValues, 0);
+
+   AddSetting("Lot sizing", LotSizingText());
+
+   string limits = "";
+   if (LotSizing != LOTS_FIXED && MinLots > 0) limits = Joined(limits, "min " + Num(MinLots));
+   if (LotSizing != LOTS_FIXED && MaxLots > 0) limits = Joined(limits, "max " + Num(MaxLots));
+   if (LotSizing != LOTS_FIXED && RoundUpToBrokerMinimum) limits = Joined(limits, "up to the broker's minimum");
+   if (LotSizingAlwaysRoundDown) limits = Joined(limits, "always rounded down");
+   if (CentAccount) limits = Joined(limits, "cent account");
+   if (ArraySize(glLotMultiplierSymbols) > 0) limits = Joined(limits, "per-symbol multipliers");
+   AddSetting("Lot limits", Capitalised(limits));
+
+   AddSetting("Stop buffer", BufferText());
+   AddSetting("Entry", EntryText());
+   AddSetting("Stop loss", StopLossText());
+   AddSetting("Take profit", TakeProfitText());
+   AddSetting("Exits", ExitsText());
+   AddSetting("Filters", FiltersText());
+   AddSetting("Trading hours", HoursText());
+   AddSetting("Protection", ProtectionText());
+   AddSetting("Options", OptionsText());
 }

@@ -34,7 +34,14 @@ Running the installer again updates every terminal. Update the sender and receiv
 4. Use the same **Channel** on both. A sender can feed several receivers; give it a comma-separated list of channels to send to each one separately.
 5. Set **DefaultCommissionPerLot** on the receiver to its round-turn commission per lot. It is only used for a symbol with no closed trades in the last 90 days; otherwise the commission is read from the account's history.
 
-Each EA shows a status panel on its chart, and logs every action in the terminal's Experts tab.
+Each EA logs every action in the terminal's Experts tab and shows a dashboard on its chart:
+
+- **Header:** the EA's name and version, your `UserDescription`, the account, and a status badge: green when copying or live, amber when paused or waiting, red when stopped, offline or blocked.
+- **Live:** what it's doing now. On the receiver: the sender's account and when it last updated, how many trades are copied, open P/L of the copies and their closed P/L today. On the sender: how many trades it is publishing, and any it is holding back (waiting for a s/l or a delay, or already open when it started).
+- **Settings:** the main settings you chose, in words, e.g. lot sizing, stop buffer, entry and slippage, stop loss and take profit, filters, trading hours and account protection.
+- **Last action** (receiver) or **Warning** (sender).
+
+Click the dashboard to collapse it to the header, and again to expand it. Under **Dashboard** in the EA's inputs you can hide it (`ShowDashboard`), move it to another corner (`DashboardCorner`), enlarge it on high-resolution screens (`DashboardScale`, e.g. 125 or 150), and change its colours.
 
 ## How copying works
 
@@ -107,7 +114,7 @@ The repository holds the source; the compiled `.ex5` files ship in releases. To 
 
 `build.ps1` compiles with MetaEditor from an MT5 terminal on the PC.
 
-To publish a release, raise `#property version` in both EAs (they must match), commit and push, then run:
+To publish a release, raise `#property version` in both EAs and `TR_VERSION` in `TradeRelayCommon.mqh` (all three must match), commit and push, then run:
 
 ```powershell
 .\release.ps1

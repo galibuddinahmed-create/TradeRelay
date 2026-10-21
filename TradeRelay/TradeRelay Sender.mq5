@@ -10,7 +10,7 @@ investor password.
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.00"
+#property version     "2.10"
 #property description "Publishes this account's trades to TradeRelay Receivers on the same computer."
 
 #include "TradeRelayCommon.mqh"
@@ -44,17 +44,21 @@ input bool   SendOrderComments          = true;     // Send order comments (for 
 input string CustomPipSizes             = "";       // Pip sizes, e.g. XAUUSD=0.1,GER40=1 (default: from the price digits)
 input double DefaultCommissionPerLot    = 0.0;      // Round-turn commission per lot, if not found in this account's history
 
-input group "=== Alerts and display ==="
-input string UserDescription            = "";       // Description shown on the chart
-input color  BackgroundColour           = C'0,0,139'; // Panel background colour
-input color  LabelColour                = clrWhite; // Panel text colour
+input group "=== Dashboard ==="
+input bool   ShowDashboard              = true;     // Show the dashboard on the chart (click it to collapse)
+input ENUM_DASHBOARD_CORNER DashboardCorner = DASHBOARD_TOP_LEFT; // Dashboard position
+input int    DashboardScale             = 100;      // Dashboard size in %, e.g. 125 or 150 on high-resolution screens
+input string UserDescription            = "";       // Description shown on the dashboard
+input color  BackgroundColour           = C'24,28,36';    // Dashboard background colour
+input color  LabelColour                = C'228,232,238'; // Dashboard text colour
+input color  AccentColour               = C'72,149,239';  // Dashboard accent colour
+
+input group "=== Warnings ==="
 input bool   SendWarningsByEmail        = false;    // Email warnings (needs email set up in Tools > Options > Email)
 input string WarningEmailSubjectLine    = "TradeRelay Sender warning"; // Subject line for warning emails
 
 input group "=== Advanced ==="
 input bool   AllowMT5NettingAccount     = false;    // Allow the sender to run on a netting account
-
-#define PANEL_PREFIX "TRS_"
 
 string   glChannels[];
 string   glSymbolFilter[];
@@ -75,9 +79,21 @@ datetime glDisconnectedSince = 0;
 bool     glExistingMarked = false;
 int      glWriteFailures = 0;
 int      glConsecutiveFailures = 0;
-ulong    glLastPanel = 0;
-string   glStatus = "";
 string   glWarned[];
+string   glLastWarning = "";
+
+// Dashboard
+CDashboard glDashboard;
+ulong    glLastPanel = 0;
+string   glStatus = "Starting";
+string   glStatusBadge = "Starting";
+int      glStatusLevel = DASH_NEUTRAL;
+int      glPublished = 0;
+int      glHeldExisting = 0;
+int      glHeldWaiting = 0;
+datetime glLastWrite = 0;
+string   glSettingLabels[];
+string   glSettingValues[];
 
 // When each trade became available for copying (0 = not yet), and whether it was
 // already open when the sender started, by id
@@ -121,6 +137,10 @@ int OnInit()
       return INIT_PARAMETERS_INCORRECT;
    }
 
+   BuildSettingsSummary();
+   glDashboard.Init("TradeRelaySender", "TradeRelay Sender", "v" + TR_VERSION, DashboardCorner, DashboardScale,
+                    BackgroundColour, LabelColour, AccentColour);
+
    FolderCreate(TR_FOLDER, FILE_COMMON);
    EventSetMillisecondTimer(MathMax(50, TradeWatchFrequencyMS));
    Publish(true);
@@ -134,7 +154,7 @@ void OnDeinit(const int reason)
    // Tell receivers straight away that the sender has stopped, so that they
    // pause instead of waiting for the heartbeat to go stale
    Publish(false);
-   RemovePanel(PANEL_PREFIX);
+   glDashboard.Destroy();
 }
 
 void OnTimer()
@@ -146,6 +166,15 @@ void OnTimer()
 void OnTradeTransaction(const MqlTradeTransaction& trans, const MqlTradeRequest& request, const MqlTradeResult& result)
 {
    Publish(true);
+}
+
+// Clicking the dashboard collapses or expands it
+void OnChartEvent(const int id, const long& lparam, const double& dparam, const string& sparam)
+{
+   if (id == CHARTEVENT_OBJECT_CLICK && glDashboard.IsPanel(sparam)) {
+      glDashboard.ToggleCollapsed();
+      ShowPanel(true);
+   }
 }
 
 
@@ -298,12 +327,19 @@ long SignalAge(ulong id, bool isPosition, double actualSL, datetime openTime, do
 {
    int idx = FindOrAddTrack(id);
    glTrackLastSeen[idx] = TimeLocal();
-   if (glTrackBlocked[idx]) return -1;
+   if (glTrackBlocked[idx]) {
+      glHeldExisting++;
+      return -1;
+   }
 
    if (glTrackEligible[idx] == 0) {
-      if (RequireStopLoss && actualSL <= 0 && FixedSLPipsIfNone <= 0) return -1;
-      if (isPosition && WaitForSeconds > 0 && TimeTradeServer() - openTime < WaitForSeconds) return -1;
-      if (isPosition && WaitForProfitPips > 0 && profitPips < WaitForProfitPips) return -1;
+      bool waiting = (RequireStopLoss && actualSL <= 0 && FixedSLPipsIfNone <= 0)
+                  || (isPosition && WaitForSeconds > 0 && TimeTradeServer() - openTime < WaitForSeconds)
+                  || (isPosition && WaitForProfitPips > 0 && profitPips < WaitForProfitPips);
+      if (waiting) {
+         glHeldWaiting++;
+         return -1;
+      }
       glTrackEligible[idx] = TimeLocal();
    }
    return (long)(TimeLocal() - glTrackEligible[idx]);
@@ -406,7 +442,7 @@ bool UpdateReady()
    if (!connected) {
       glConnectedSince = 0;
       if (glDisconnectedSince == 0) glDisconnectedSince = TimeLocal();
-      glStatus = "Not connected to the broker - receivers are paused";
+      SetStatus("Not connected to the broker; receivers are paused", "Offline", DASH_ERROR);
       if (TimeLocal() - glDisconnectedSince >= 60) Warn("disconnected", "The sender has been disconnected from the broker for over a minute; receivers are paused");
       return false;
    }
@@ -414,14 +450,14 @@ bool UpdateReady()
    ClearWarning("disconnected");
 
    if (!AllowMT5NettingAccount && AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING) {
-      glStatus = "Netting account: turn on AllowMT5NettingAccount to send from it";
+      SetStatus("Netting account: turn on AllowMT5NettingAccount to send from it", "Blocked", DASH_ERROR);
       Warn("netting", "This is a netting account. Turn on AllowMT5NettingAccount to send from it.");
       return false;
    }
 
    if (glConnectedSince == 0) glConnectedSince = TimeLocal();
    if (TimeLocal() - glConnectedSince < StartupDelaySeconds) {
-      glStatus = "Starting up - receivers are paused";
+      SetStatus("Starting up; receivers wait until the sender is ready", "Starting", DASH_NEUTRAL);
       return false;
    }
    return true;
@@ -447,6 +483,8 @@ double ProfitPips(string symbol, bool isBuy, double openPrice)
 
 void Publish(bool running)
 {
+   glHeldExisting = 0;
+   glHeldWaiting = 0;
    bool ready = running && UpdateReady();
    if (ready && !glExistingMarked) MarkExistingOrders();
    glSequence++;
@@ -529,9 +567,10 @@ void Publish(bool running)
       }
 
       PruneTracks();
-      glStatus = StringFormat("Publishing %d trade(s)", ctItems);
+      glPublished = ctItems;
+      SetStatus("Connected; receivers can copy", "Live", DASH_OK);
    } else if (!running) {
-      glStatus = "Stopped";
+      SetStatus("Stopped", "Stopped", DASH_NEUTRAL);
    }
 
    string body = "";
@@ -558,6 +597,7 @@ void Publish(bool running)
 
    if (allWritten) {
       glConsecutiveFailures = 0;
+      glLastWrite = TimeLocal();
       ClearWarning("writes");
    } else {
       glWriteFailures++;
@@ -567,7 +607,7 @@ void Publish(bool running)
       }
    }
 
-   if (running) ShowPanel(ctItems);
+   if (running) ShowPanel(false);
 }
 
 // Writes to a temporary file and then moves it into place, so that receivers
@@ -592,17 +632,123 @@ bool WriteSnapshot(string channel, string content)
 Display and warnings
 ************************************************************************************* */
 
-void ShowPanel(int ctItems)
+void SetStatus(string status, string badge, int level)
 {
-   if (GetTickCount64() - glLastPanel < 500) return;
+   glStatus = status;
+   glStatusBadge = badge;
+   glStatusLevel = level;
+}
+
+void ShowPanel(bool force)
+{
+   if (!ShowDashboard) return;
+   if (!force && GetTickCount64() - glLastPanel < 500) return;
    glLastPanel = GetTickCount64();
 
-   string lines[];
-   AddLine(lines, "TradeRelay Sender" + (UserDescription != "" ? "  -  " + UserDescription : ""));
-   AddLine(lines, "Channel: " + Channel + "   Account: #" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)));
-   AddLine(lines, glStatus);
-   if (glWriteFailures > 0) AddLine(lines, "Skipped writes: " + IntegerToString(glWriteFailures));
-   DrawPanel(PANEL_PREFIX, lines, BackgroundColour, LabelColour);
+   string account = "#" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
+   glDashboard.Begin(Joined(UserDescription, Joined(account, AccountInfoString(ACCOUNT_COMPANY))), glStatusBadge, glStatusLevel);
+
+   glDashboard.Section("Live");
+   glDashboard.Row("Status", glStatus, glStatusLevel == DASH_OK ? clrNONE : DashLevelColour(glStatusLevel));
+
+   int ctChannels = ArraySize(glChannels);
+   string channels = (ctChannels == 1) ? "channel " + glChannels[0] : IntegerToString(ctChannels) + " channels";
+   glDashboard.Row("Publishing", IntegerToString(glPublished) + (glPublished == 1 ? " trade" : " trades") + Sep() + channels);
+
+   if (glHeldWaiting + glHeldExisting > 0) {
+      string held = "";
+      if (glHeldWaiting > 0) held = Joined(held, IntegerToString(glHeldWaiting) + " waiting to be sent");
+      if (glHeldExisting > 0) held = Joined(held, IntegerToString(glHeldExisting) + " open before the sender started");
+      glDashboard.Row("Held back", held, glHeldWaiting > 0 ? DashLevelColour(DASH_WARNING) : clrNONE);
+   }
+
+   glDashboard.Row("Account", Money(AccountInfoDouble(ACCOUNT_EQUITY)) + " " + AccountInfoString(ACCOUNT_CURRENCY) + " equity");
+
+   string file = (glLastWrite > 0) ? "Updated " + TimeToString(glLastWrite, TIME_SECONDS) : "Not written yet";
+   if (glWriteFailures > 0) file = Joined(file, IntegerToString(glWriteFailures) + " writes skipped");
+   glDashboard.Row("Trades file", file);
+
+   glDashboard.Section("Settings");
+   for (int i = 0; i < ArraySize(glSettingLabels); i++) glDashboard.Row(glSettingLabels[i], glSettingValues[i]);
+
+   if (glLastWarning != "") {
+      glDashboard.Section("Warning");
+      glDashboard.Text(glLastWarning, DashLevelColour(DASH_WARNING));
+   }
+   glDashboard.Render();
+}
+
+void AddSetting(string label, string value)
+{
+   int sz = ArraySize(glSettingLabels);
+   ArrayResize(glSettingLabels, sz + 1);
+   ArrayResize(glSettingValues, sz + 1);
+   glSettingLabels[sz] = label;
+   glSettingValues[sz] = value;
+}
+
+string ListText(string& entries[], bool exclude, string whenEmpty)
+{
+   if (ArraySize(entries) == 0) return whenEmpty;
+
+   string text = "";
+   for (int i = 0; i < ArraySize(entries); i++) text += (i > 0 ? ", " : "") + entries[i];
+   return exclude ? "All except " + text : text;
+}
+
+string PipsChange(double pips)
+{
+   return (pips > 0 ? "+" : "") + Num(pips, 1) + " pips";
+}
+
+// The main settings, in words, for the dashboard
+void BuildSettingsSummary()
+{
+   ArrayResize(glSettingLabels, 0);
+   ArrayResize(glSettingValues, 0);
+
+   AddSetting(ArraySize(glChannels) == 1 ? "Channel" : "Channels", ListText(glChannels, false, ""));
+   AddSetting("Sends", (IncludePendingOrders ? "Positions and pending orders" : "Positions only")
+                       + (CopyMT5WorkingMarketOrders ? Sep() + "unconfirmed market orders" : ""));
+
+   string newTrades = "";
+   if (RequireStopLoss && FixedSLPipsIfNone <= 0) newTrades = "wait for a s/l";
+   if (WaitForSeconds > 0) newTrades = Joined(newTrades, "wait " + IntegerToString(WaitForSeconds) + "s");
+   if (WaitForProfitPips > 0) newTrades = Joined(newTrades, "wait for " + Num(WaitForProfitPips, 1) + " pips profit");
+   AddSetting("New trades", newTrades == "" ? "Sent straight away" : Capitalised(newTrades));
+   AddSetting("Existing trades", AllowExistingOrders ? "Sent when the sender starts" : "Not sent when the sender starts");
+
+   AddSetting("Symbols", ListText(glSymbolFilter, glSymbolExclude, "All"));
+   AddSetting("Magic numbers", Trim(IncludeMagicNumbers) == "" ? "All" : Trim(IncludeMagicNumbers));
+   if (ArraySize(glCommentFilter) > 0) AddSetting("Comments", ListText(glCommentFilter, glCommentExclude, "All"));
+
+   string lots = "As traded";
+   if (UseFixedLotSize > 0) {
+      lots = "Fixed " + Num(UseFixedLotSize) + " lots";
+   } else {
+      if (MathAbs(LotSizeMultiplier - 1) > 0.000001) lots = "Lots " + ShortToString(0x00D7) + " " + Num(LotSizeMultiplier);
+      if (ArraySize(glMultiplierSymbols) > 0) lots = Joined(lots, "per-symbol multipliers");
+   }
+   AddSetting("Lot size", lots);
+
+   string stops = "";
+   if (HideSLandTP) {
+      stops = "Hidden from receivers";
+   } else {
+      if (AddPipsToSL != 0) stops = Joined(stops, "s/l " + PipsChange(AddPipsToSL));
+      if (AddPipsToTP != 0) stops = Joined(stops, "t/p " + PipsChange(AddPipsToTP));
+      if (FixedSLPipsIfNone > 0) stops = Joined(stops, Num(FixedSLPipsIfNone, 1) + "-pip s/l if none");
+      if (stops == "") stops = "As traded";
+   }
+   AddSetting("S/L and t/p", Capitalised(stops));
+   if (BroadcastAllOrdersAtMarket) AddSetting("Receivers", "Told to trade at market");
+
+   string other = "";
+   if (!SendOrderComments) other = Joined(other, "comments not sent");
+   if (ArraySize(glPipSymbols) > 0) other = Joined(other, "custom pip sizes");
+   if (AllowMT5NettingAccount) other = Joined(other, "netting allowed");
+   if (SendWarningsByEmail) other = Joined(other, "email warnings");
+   if (other != "") AddSetting("Other", Capitalised(other));
 }
 
 // Shows a warning once (until ClearWarning), and emails it if SendWarningsByEmail is on
@@ -614,6 +760,7 @@ void Warn(string key, string message)
    }
    ArrayResize(glWarned, sz + 1);
    glWarned[sz] = key;
+   glLastWarning = TimeToString(TimeLocal(), TIME_SECONDS) + "  " + message;
 
    Print("TradeRelay Sender warning: ", message);
    if (SendWarningsByEmail) {
@@ -628,6 +775,7 @@ void ClearWarning(string key)
       if (glWarned[i] != key) continue;
       glWarned[i] = glWarned[sz - 1];
       ArrayResize(glWarned, sz - 1);
+      if (sz == 1) glLastWarning = "";
       return;
    }
 }

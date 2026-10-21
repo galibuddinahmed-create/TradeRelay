@@ -3,9 +3,10 @@
     Builds TradeRelay, packages it as a ZIP and publishes it as a GitHub release.
 
 .DESCRIPTION
-    The version comes from "#property version" in the two EAs, which must match,
-    and the release is tagged v<version>, e.g. v2.00. For a new release, raise
-    the version in both EAs, commit and push, then run this.
+    The version comes from "#property version" in the two EAs, which must match
+    each other and TR_VERSION in TradeRelayCommon.mqh, and the release is tagged
+    v<version>, e.g. v2.10. For a new release, raise all three, commit and push,
+    then run this.
 
     The ZIP holds everything needed to install on another PC: the compiled EAs
     and their source, install.ps1, the Install/Uninstall launchers and the README.
@@ -48,6 +49,10 @@ if ($senderVersion -ne $receiverVersion) {
     Fail "The sender ($senderVersion) and receiver ($receiverVersion) have different versions. Give both the same #property version."
 }
 $version = $senderVersion
+$commonVersion = (Select-String -Path 'TradeRelay\TradeRelayCommon.mqh' -Pattern '#define\s+TR_VERSION\s+"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+if ($commonVersion -ne $version) {
+    Fail "TR_VERSION in TradeRelayCommon.mqh ($commonVersion) doesn't match the EAs' #property version ($version)."
+}
 $tag = "v$version"
 $name = "TradeRelay-$tag"
 Write-Host "TradeRelay $version" -ForegroundColor Cyan
