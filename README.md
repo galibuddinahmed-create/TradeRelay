@@ -8,11 +8,11 @@ Its settings follow the FX Blue Personal Trade Copier, under the same names, so 
 
 ## Install
 
-1. Download this repository (**Code → Download ZIP**) and extract it.
+1. Download **`TradeRelay-vX.XX.zip`** from the latest release under [Releases](../../releases) and extract it. (The repository's own **Download ZIP** has only the source, not the compiled EAs.)
 2. Double-click **`Install TradeRelay.cmd`**. It finds every MetaTrader 5 terminal on the PC, both normal and portable installs, and copies the EAs into `MQL5\Experts\TradeRelay` in each one. MT4 terminals are skipped.
 3. In each terminal, open **Navigator → Expert Advisors → TradeRelay** (right-click → Refresh if it isn't shown yet).
 
-To remove it again, double-click **`Uninstall TradeRelay.cmd`**.
+To remove it again, double-click **`Uninstall TradeRelay.cmd`**. If Windows blocks the files, right-click the ZIP, choose **Properties**, tick **Unblock**, and extract it again.
 
 From PowerShell, `install.ps1` also takes:
 
@@ -96,15 +96,24 @@ Points to know:
 
 Not included from FX Blue: external filter libraries (edit the source instead), netting accounts on the receiver, and the undocumented `NotionalRiskBalance` and `NoDepositConversion`.
 
-## Build from source
+## Build and release
 
-The compiled `.ex5` files are included. To rebuild after changing the source:
+The repository holds the source; the compiled `.ex5` files ship in releases. To build and install on this PC:
 
 ```powershell
 .\build.ps1
+.\install.ps1
 ```
 
-It compiles with MetaEditor from an MT5 terminal on the PC, then `install.ps1` installs the result.
+`build.ps1` compiles with MetaEditor from an MT5 terminal on the PC.
+
+To publish a release, raise `#property version` in both EAs (they must match), commit and push, then run:
+
+```powershell
+.\release.ps1
+```
+
+It builds the EAs, packages `dist\TradeRelay-v<version>.zip` with the installer, and publishes it as GitHub release `v<version>` from the pushed commit. `-Draft` creates a draft release to check first; `-PackageOnly` only builds the ZIP.
 
 | File | Contents |
 |---|---|
@@ -113,5 +122,6 @@ It compiles with MetaEditor from an MT5 terminal on the PC, then `install.ps1` i
 | `TradeRelay/TradeRelayCommon.mqh` | Shared code: snapshot format, commission detection, settings lists, chart panel |
 | `install.ps1`, `*.cmd` | Installer and uninstaller |
 | `build.ps1` | Build script |
+| `release.ps1` | Packages and publishes a release |
 
 TradeRelay is independent software and isn't affiliated with FX Blue.

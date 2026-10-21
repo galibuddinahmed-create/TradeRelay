@@ -3,6 +3,10 @@ original/
 CopierReceiverFilter.*
 CopierSenderFilter.*
 
+# Build output: compiled EAs ship in GitHub releases, made by release.ps1
+*.ex5
+dist/
+
 # MetaEditor compile logs
 *.log
 

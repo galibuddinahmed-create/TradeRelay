@@ -69,3 +69,4 @@ if ($errors -gt 0) {
     exit 1
 }
 Write-Host 'Build succeeded. Run install.ps1 (or "Install TradeRelay.cmd") to install.' -ForegroundColor Green
+exit 0
