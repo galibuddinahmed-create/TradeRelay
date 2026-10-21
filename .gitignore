@@ -1,0 +1,9 @@
+# FX Blue's filter libraries and a modified copy of them: licensed for personal use only, not for distribution
+original/
+CopierReceiverFilter.*
+CopierSenderFilter.*
+
+# MetaEditor compile logs
+*.log
+
+.claude/
