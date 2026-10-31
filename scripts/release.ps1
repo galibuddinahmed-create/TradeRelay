@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds TradeRelay.exe and a ZIP of the EAs, and publishes them as a GitHub release.
+    Builds the app's installer and a ZIP of the EAs, and publishes them as a GitHub release.
 
 .DESCRIPTION
     The version comes from "#property version" in the two EAs, which must match
@@ -8,8 +8,8 @@
     v<version>, e.g. v2.10. For a new release, raise all three, commit and push,
     then run this.
 
-    The main download is TradeRelay.exe, the desktop app as one file. It holds the
-    compiled EAs, and needs "npm install" to have been run in the app folder.
+    The main download is TradeRelay-Setup.exe, the desktop app's installer. It holds
+    the compiled EAs, and needs "npm install" to have been run in the app folder.
 
     The ZIP beside it installs only the EAs on another PC: the compiled EAs and
     their source, install.ps1, the Install/Uninstall launchers and the README.
@@ -18,7 +18,7 @@
     Creates the release as a draft, to check on GitHub before publishing.
 
 .PARAMETER PackageOnly
-    Builds the ZIP in releases\ and TradeRelay.exe, without publishing them.
+    Builds the ZIP in releases\ and TradeRelay-Setup.exe, without publishing them.
 #>
 param(
     [switch]$Draft,
@@ -114,13 +114,13 @@ if ($appBuilt) {
 }
 
 # Also keep the copy at the top of the folder up to date. It isn't what gets published,
-# so if it can't be replaced because the app is open, the release can still go ahead.
+# so if it can't be replaced because it's in use, the release can still go ahead.
 if ($appBuilt) { node scripts/copy-exe.mjs }
 Pop-Location
 if (-not $appBuilt) { Fail 'Building the desktop app failed.' }
 
-$appExe = Join-Path $appFolder 'release\TradeRelay.exe'
-if (-not (Test-Path $appExe)) { Fail "TradeRelay.exe isn't at $appExe" }
+$appExe = Join-Path $appFolder 'release\TradeRelay-Setup.exe'
+if (-not (Test-Path $appExe)) { Fail "TradeRelay-Setup.exe isn't at $appExe" }
 $appHash = (Get-FileHash $appExe -Algorithm SHA256).Hash.ToLower()
 Write-Host "Packaged $appExe"
 Write-Host "  SHA-256 $appHash"
@@ -131,11 +131,13 @@ if ($PackageOnly) { exit 0 }
 $notes = @"
 ## Desktop app
 
-Download **TradeRelay.exe** below and double-click it: there is nothing to install. It finds your MT5 terminals, installs the EAs into them, and lets you connect accounts and change settings in one place. Its window takes about 10 seconds to appear.
+Download **TradeRelay-Setup.exe** below and double-click it. It installs without asking for administrator rights and opens TradeRelay. From then on, open it from the Start Menu or your desktop, and remove it from Windows' **Installed apps** if you no longer want it.
 
-Windows may warn that it comes from an unknown publisher, as it isn't code-signed. Choose **More info**, then **Run anyway**.
+TradeRelay finds your MT5 terminals, installs the EAs into them, and lets you connect accounts and change settings in one place.
 
-SHA-256 of TradeRelay.exe: ``$appHash``
+Windows may warn that the installer comes from an unknown publisher, as it isn't code-signed. Choose **More info**, then **Run anyway**.
+
+SHA-256 of TradeRelay-Setup.exe: ``$appHash``
 
 ## Install only the EAs, without the app
 

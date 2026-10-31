@@ -61,7 +61,7 @@
     "win": {
       "target": [
         {
-          "target": "portable",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
@@ -69,8 +69,15 @@
       ],
       "icon": "resources/icon.ico"
     },
-    "portable": {
-      "artifactName": "TradeRelay.${ext}"
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "TradeRelay",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "TradeRelay-Setup.${ext}"
     }
   }
 }

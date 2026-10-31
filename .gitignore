@@ -8,8 +8,8 @@ CopierSenderFilter.*
 *.ex5
 releases/
 
-# The app as one file, built by "npm run dist": too big for GitHub
-/TradeRelay.exe
+# The app's installer, built by "npm run dist": too big for GitHub
+/TradeRelay*.exe
 
 # MetaEditor compile logs
 *.log
