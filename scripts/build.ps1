@@ -5,7 +5,7 @@
 .DESCRIPTION
     Uses MetaEditor64.exe from the first MT5 terminal found on this PC, and that
     terminal's MQL5\Include folder for the standard library. The .ex5 files are
-    written next to the sources in the TradeRelay folder, ready for install.ps1.
+    written next to the sources in the EAs folder, ready for installer\install.ps1.
 
 .PARAMETER MetaEditor
     Path to MetaEditor64.exe, if you want a particular one.
@@ -15,7 +15,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$SourceDir = Join-Path $PSScriptRoot 'TradeRelay'
+$Root = Split-Path $PSScriptRoot -Parent
+$SourceDir = Join-Path $Root 'EAs'
 $Sources = @('TradeRelay Sender.mq5', 'TradeRelay Receiver.mq5')
 
 # Pairs each MT5 data folder with the MetaEditor in its install folder
@@ -48,7 +49,7 @@ Write-Host "Using $($found.Editor)"
 # The settings code the EAs include is generated from their inputs. Without Node, the
 # checked-in copy is used, which is fine unless the inputs have changed.
 if (Get-Command node -ErrorAction SilentlyContinue) {
-    node (Join-Path $PSScriptRoot 'app\scripts\generate-settings.mjs')
+    node (Join-Path $Root 'app\scripts\generate-settings.mjs')
     if ($LASTEXITCODE -ne 0) {
         Write-Host 'Generating the settings code failed.' -ForegroundColor Red
         exit 1
@@ -78,5 +79,5 @@ if ($errors -gt 0) {
     Write-Host 'Build failed.' -ForegroundColor Red
     exit 1
 }
-Write-Host 'Build succeeded. Run install.ps1 (or "Install TradeRelay.cmd") to install.' -ForegroundColor Green
+Write-Host 'Build succeeded. Run "installer\Install TradeRelay.cmd", or install from the app after "npm run dist", to install.' -ForegroundColor Green
 exit 0

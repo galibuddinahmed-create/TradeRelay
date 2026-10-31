@@ -1,6 +1,6 @@
 // Reads the inputs in the two EAs, which are the single source of truth for the
 // settings, and generates from them:
-//   TradeRelay/TradeRelaySenderSettings.mqh, TradeRelay/TradeRelayReceiverSettings.mqh
+//   EAs/TradeRelaySenderSettings.mqh, EAs/TradeRelayReceiverSettings.mqh
 //      Copies of the inputs that the app can change while the EA runs
 //   app/src/shared/schema.generated.json
 //      The settings as the app shows them: groups, types, defaults and descriptions
@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const eaFolder = join(repo, 'TradeRelay');
+const eaFolder = join(repo, 'EAs');
 
 // Inputs the app can't change
 const NOT_FROM_APP = new Set(['UseAppSettings']);

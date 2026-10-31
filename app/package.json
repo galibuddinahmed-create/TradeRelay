@@ -17,7 +17,7 @@
     "test": "vitest run",
     "e2e": "npm run build && node tests/e2e.mjs",
     "simulate": "node tools/simulate-terminals.mjs",
-    "dist": "npm run build && electron-builder --win"
+    "dist": "npm run build && electron-builder --win && node scripts/copy-exe.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -49,7 +49,7 @@
     ],
     "extraResources": [
       {
-        "from": "../TradeRelay",
+        "from": "../EAs",
         "to": "TradeRelay",
         "filter": [
           "*.ex5",
@@ -65,9 +65,18 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "resources/icon.ico"
+    },
+    "portable": {
+      "artifactName": "TradeRelay-${version}-portable.${ext}"
     },
     "nsis": {
       "oneClick": false,

@@ -17,7 +17,7 @@
     Creates the release as a draft, to check on GitHub before publishing.
 
 .PARAMETER PackageOnly
-    Builds the ZIP in dist\ without publishing it.
+    Builds the ZIP in releases\ and the app's installer, without publishing them.
 #>
 param(
     [switch]$Draft,
@@ -27,7 +27,8 @@ param(
 # Native commands (git, gh) write to stderr in normal use, which 'Stop' would turn
 # into errors in Windows PowerShell, so failures are checked explicitly instead.
 $ErrorActionPreference = 'Continue'
-Set-Location $PSScriptRoot
+$Root = Split-Path $PSScriptRoot -Parent
+Set-Location $Root
 
 function Fail([string]$Message) {
     Write-Host $Message -ForegroundColor Red
@@ -45,13 +46,13 @@ function Test-ReleaseExists([string]$Tag) {
     return ($LASTEXITCODE -eq 0)
 }
 
-$senderVersion = Get-EaVersion 'TradeRelay\TradeRelay Sender.mq5'
-$receiverVersion = Get-EaVersion 'TradeRelay\TradeRelay Receiver.mq5'
+$senderVersion = Get-EaVersion 'EAs\TradeRelay Sender.mq5'
+$receiverVersion = Get-EaVersion 'EAs\TradeRelay Receiver.mq5'
 if ($senderVersion -ne $receiverVersion) {
     Fail "The sender ($senderVersion) and receiver ($receiverVersion) have different versions. Give both the same #property version."
 }
 $version = $senderVersion
-$commonVersion = (Select-String -Path 'TradeRelay\TradeRelayCommon.mqh' -Pattern '#define\s+TR_VERSION\s+"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+$commonVersion = (Select-String -Path 'EAs\TradeRelayCommon.mqh' -Pattern '#define\s+TR_VERSION\s+"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
 if ($commonVersion -ne $version) {
     Fail "TR_VERSION in TradeRelayCommon.mqh ($commonVersion) doesn't match the EAs' #property version ($version)."
 }
@@ -73,16 +74,17 @@ if (-not $PackageOnly) {
 & (Join-Path $PSScriptRoot 'build.ps1')
 if ($LASTEXITCODE -ne 0) { Fail 'Build failed.' }
 
-# Package: dist\TradeRelay-vX\..., zipped with the folder at the top level
-$dist = Join-Path $PSScriptRoot 'dist'
-$stage = Join-Path $dist $name
-$zip = Join-Path $dist "$name.zip"
+# Package: releases\TradeRelay-vX\..., zipped with the folder at the top level. Inside
+# the ZIP everything sits together, with the EAs in a folder called TradeRelay.
+$releases = Join-Path $Root 'releases'
+$stage = Join-Path $releases $name
+$zip = Join-Path $releases "$name.zip"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 Remove-Item $zip -ErrorAction SilentlyContinue
 
 New-Item -ItemType Directory -Force (Join-Path $stage 'TradeRelay') | Out-Null
-Copy-Item -Path 'TradeRelay\*' -Include '*.ex5', '*.mq5', '*.mqh' -Destination (Join-Path $stage 'TradeRelay') -ErrorAction Stop
-Copy-Item -Path 'install.ps1', 'Install TradeRelay.cmd', 'Uninstall TradeRelay.cmd', 'README.md' -Destination $stage -ErrorAction Stop
+Copy-Item -Path 'EAs\*' -Include '*.ex5', '*.mq5', '*.mqh' -Destination (Join-Path $stage 'TradeRelay') -ErrorAction Stop
+Copy-Item -Path 'installer\install.ps1', 'installer\Install TradeRelay.cmd', 'installer\Uninstall TradeRelay.cmd', 'README.md' -Destination $stage -ErrorAction Stop
 
 # Windows line endings for the scripts, whatever git checked out
 Get-ChildItem $stage -Recurse -Include '*.cmd', '*.ps1' | ForEach-Object {
@@ -100,7 +102,7 @@ Get-ChildItem $stage -Recurse -File | ForEach-Object { Write-Host ('  ' + $_.Ful
 Write-Host "  SHA-256 $hash"
 
 # The desktop app, built with the EAs just compiled and this release's version
-$appFolder = Join-Path $PSScriptRoot 'app'
+$appFolder = Join-Path $Root 'app'
 if (-not (Test-Path (Join-Path $appFolder 'node_modules'))) { Fail 'Run "npm install" in the app folder first.' }
 Push-Location $appFolder
 npm run build
@@ -142,7 +144,7 @@ Run the same release for the sender and every receiver: different versions can't
 
 SHA-256 of ${name}.zip: ``$hash``
 "@
-$notesFile = Join-Path $dist "$name-notes.md"
+$notesFile = Join-Path $releases "$name-notes.md"
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding $false))
 
 $arguments = @('release', 'create', $tag, $zip, $appInstaller, '--title', "TradeRelay $version", '--notes-file', $notesFile, '--target', $commit)

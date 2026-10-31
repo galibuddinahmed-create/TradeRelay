@@ -12,7 +12,7 @@ const sandbox = !!sandboxRoot;
 if (sandboxRoot) app.setPath('userData', join(sandboxRoot, 'app-data'));
 
 const terminalRoot = sandboxRoot ?? join(app.getPath('appData'), 'MetaQuotes', 'Terminal');
-const bundledFolder = app.isPackaged ? join(process.resourcesPath, 'TradeRelay') : join(app.getAppPath(), '..', 'TradeRelay');
+const bundledFolder = app.isPackaged ? join(process.resourcesPath, 'TradeRelay') : join(app.getAppPath(), '..', 'EAs');
 
 // In the sandbox, the simulator lists its "running" terminals in a file
 async function listSandboxExes(): Promise<string[]> {

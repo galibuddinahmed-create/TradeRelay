@@ -6,11 +6,23 @@ Its settings follow the FX Blue Personal Trade Copier, under the same names, so 
 
 > Test on a demo account before using it on a live or funded account. Copying involves real orders on real money; you are responsible for how you configure and use it.
 
+## What's in this folder
+
+| | |
+|---|---|
+| **`TradeRelay.exe`** | **The app. Double-click it to run: there is nothing to install.** It unpacks itself each time, so its window takes about 10 seconds to appear. Made by `npm run dist` and too big for GitHub, so it isn't in the repository. Without it, use the installer from [Releases](../../releases) |
+| `EAs` | TradeRelay Sender and Receiver, as source and compiled |
+| `installer` | Installs the EAs into your terminals without the app |
+| `app` | The app's source code. You only need this to change the app |
+| `scripts` | Builds the EAs and publishes releases |
+| `releases` | Past releases, made by `scripts\release.ps1`. Not in the repository |
+| `fx-blue-reference` | FX Blue's filter libraries, for reference. Licensed for personal use, so not in the repository |
+
 ## Desktop app
 
 The TradeRelay app shows your MT5 accounts on one screen. Drag from one account to another to copy its trades, and change every setting from a side panel instead of each EA's inputs. It is optional: the EAs still work on their own, from their inputs.
 
-1. Download **`TradeRelay-Setup-X.XX.0.exe`** from the latest release under [Releases](../../releases) and run it. Windows may warn that it comes from an unknown publisher, as it isn't code-signed.
+1. Double-click **`TradeRelay.exe`**, or download **`TradeRelay-Setup-X.XX.0.exe`** from the latest release under [Releases](../../releases) and run it. Windows may warn that it comes from an unknown publisher, as it isn't code-signed.
 2. It finds every MT5 terminal on the PC, and the account each last logged in to. Click **Install EAs in N terminals** at the top to install or update the EAs.
 3. Drag from an account's **right dot** (sends trades) to another account's **left dot** (receives them). The app asks first, saying what will happen, and whether to also copy trades already open. By default only new ones are copied.
 4. Click an account to see what it needs. Each one needs its EA attached once: in the terminal, drag **TradeRelay Sender** or **TradeRelay Receiver** from the Navigator onto any chart, with Algo Trading on for a receiver. From then on the EA takes its settings from the app, so you never have to open its inputs again. An account that is both a receiver and a sender needs both EAs, on separate charts.
@@ -148,11 +160,11 @@ Not included from FX Blue: external filter libraries (edit the source instead), 
 The repository holds the source; the compiled `.ex5` files ship in releases. To build and install on this PC:
 
 ```powershell
-.\build.ps1
-.\install.ps1
+.\scripts\build.ps1
+.\installer\install.ps1
 ```
 
-`build.ps1` compiles with MetaEditor from an MT5 terminal on the PC. The EAs' settings code in `TradeRelaySenderSettings.mqh` and `TradeRelayReceiverSettings.mqh` is generated from their inputs, as is the app's list of settings, so to add a setting, add the input and run `build.ps1`.
+`scripts\build.ps1` compiles with MetaEditor from an MT5 terminal on the PC. The EAs' settings code in `TradeRelaySenderSettings.mqh` and `TradeRelayReceiverSettings.mqh` is generated from their inputs, as is the app's list of settings, so to add a setting, add the input and run `scripts\build.ps1`.
 
 To run the app from source, with Node.js installed:
 
@@ -170,25 +182,25 @@ node tools/simulate-terminals.mjs "$env:TEMP\traderelay-sim"
 $env:TRADERELAY_SANDBOX = "$env:TEMP\traderelay-sim"; npm run dev
 ```
 
-`npm test` runs the unit tests, `npm run e2e` drives the real app against the simulator with real mouse input, and `npm run dist` builds the installer in `app\release`, with the compiled EAs inside.
+`npm test` runs the unit tests, `npm run e2e` drives the real app against the simulator with real mouse input, and `npm run dist` builds `TradeRelay.exe` in the top folder and the installer in `app\release`, both with the compiled EAs inside. Run `scripts\build.ps1` first if the EAs have changed.
 
 To publish a release, raise `#property version` in both EAs and `TR_VERSION` in `TradeRelayCommon.mqh` (all three must match), commit and push, then run:
 
 ```powershell
-.\release.ps1
+.\scripts\release.ps1
 ```
 
-It builds the EAs, packages `dist\TradeRelay-v<version>.zip` with the installer, builds the desktop app, and publishes both as GitHub release `v<version>` from the pushed commit. `-Draft` creates a draft release to check first; `-PackageOnly` only builds them.
+It builds the EAs, packages `releases\TradeRelay-v<version>.zip` with the installer, builds the desktop app, and publishes both as GitHub release `v<version>` from the pushed commit. `-Draft` creates a draft release to check first; `-PackageOnly` only builds them.
 
 | File | Contents |
 |---|---|
-| `TradeRelay/TradeRelay Sender.mq5` | Sender EA |
-| `TradeRelay/TradeRelay Receiver.mq5` | Receiver EA |
-| `TradeRelay/TradeRelayCommon.mqh` | Shared code: snapshot format, the files shared with the app, commission detection, settings lists, chart panel |
-| `TradeRelay/TradeRelay*Settings.mqh` | Generated: the settings the app can change while an EA runs |
+| `EAs/TradeRelay Sender.mq5` | Sender EA |
+| `EAs/TradeRelay Receiver.mq5` | Receiver EA |
+| `EAs/TradeRelayCommon.mqh` | Shared code: snapshot format, the files shared with the app, commission detection, settings lists, chart panel |
+| `EAs/TradeRelay*Settings.mqh` | Generated: the settings the app can change while an EA runs |
 | `app/` | Desktop app: Electron, React, and the settings list generated from the EAs |
-| `install.ps1`, `*.cmd` | Installer and uninstaller |
-| `build.ps1` | Build script |
-| `release.ps1` | Packages and publishes a release |
+| `installer/install.ps1`, `installer/*.cmd` | Installer and uninstaller |
+| `scripts/build.ps1` | Build script |
+| `scripts/release.ps1` | Packages and publishes a release |
 
 TradeRelay is independent software and isn't affiliated with FX Blue.

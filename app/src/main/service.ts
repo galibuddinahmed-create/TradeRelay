@@ -443,7 +443,7 @@ export class Service {
     const files = await fs.readdir(this.options.bundledFolder).catch(() => [] as string[]);
     const toCopy = files.filter((file) => /\.(ex5|mq5|mqh)$/i.test(file));
     if (!toCopy.some((file) => /\.ex5$/i.test(file))) {
-      return { ok: false, error: 'This copy of the app has no compiled EAs. Run build.ps1 first.' };
+      return { ok: false, error: 'This copy of the app has no compiled EAs. Run scripts\\build.ps1 first.' };
     }
 
     const failures: string[] = [];

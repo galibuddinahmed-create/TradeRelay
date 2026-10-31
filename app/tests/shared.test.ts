@@ -91,7 +91,7 @@ describe('channels', () => {
 describe('the schema generated from the EAs', () => {
   it('has every input of the EA source, except the one the app must not change', () => {
     for (const [role, file] of [['sender', 'TradeRelay Sender.mq5'], ['receiver', 'TradeRelay Receiver.mq5']] as const) {
-      const source = readFileSync(join(__dirname, '..', '..', 'TradeRelay', file), 'utf8');
+      const source = readFileSync(join(__dirname, '..', '..', 'EAs', file), 'utf8');
       const names = [...source.matchAll(/^input\s+(?!group)\w+\s+(\w+)\s*=/gm)].map((match) => match[1]).filter((name) => name !== 'UseAppSettings');
       expect(settingsOf(role).map((setting) => setting.name)).toEqual(names);
     }
@@ -117,7 +117,7 @@ describe('the schema generated from the EAs', () => {
 
   it('matches the generated include, which the EA compiles against', () => {
     for (const [role, file] of [['sender', 'TradeRelaySenderSettings.mqh'], ['receiver', 'TradeRelayReceiverSettings.mqh']] as const) {
-      const include = readFileSync(join(__dirname, '..', '..', 'TradeRelay', file), 'utf8');
+      const include = readFileSync(join(__dirname, '..', '..', 'EAs', file), 'utf8');
       for (const setting of settingsOf(role)) {
         expect(include, setting.name).toContain(`#define ${setting.name} cfg_${setting.name}`);
         expect(include, setting.name).toContain(`if (name == "${setting.name}")`);
