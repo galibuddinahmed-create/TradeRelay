@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds TradeRelay, packages it as a ZIP and publishes it as a GitHub release.
+    Builds TradeRelay.exe and a ZIP of the EAs, and publishes them as a GitHub release.
 
 .DESCRIPTION
     The version comes from "#property version" in the two EAs, which must match
@@ -8,16 +8,17 @@
     v<version>, e.g. v2.10. For a new release, raise all three, commit and push,
     then run this.
 
-    The ZIP holds everything needed to install on another PC: the compiled EAs
-    and their source, install.ps1, the Install/Uninstall launchers and the README.
-    The desktop app's installer goes alongside it, with the same version. It holds
-    the same compiled EAs, and needs "npm install" to have been run in the app folder.
+    The main download is TradeRelay.exe, the desktop app as one file. It holds the
+    compiled EAs, and needs "npm install" to have been run in the app folder.
+
+    The ZIP beside it installs only the EAs on another PC: the compiled EAs and
+    their source, install.ps1, the Install/Uninstall launchers and the README.
 
 .PARAMETER Draft
     Creates the release as a draft, to check on GitHub before publishing.
 
 .PARAMETER PackageOnly
-    Builds the ZIP in releases\ and the app's installer, without publishing them.
+    Builds the ZIP in releases\ and TradeRelay.exe, without publishing them.
 #>
 param(
     [switch]$Draft,
@@ -111,13 +112,17 @@ if ($appBuilt) {
     npx electron-builder --win "-c.extraMetadata.version=$version.0"
     $appBuilt = ($LASTEXITCODE -eq 0)
 }
+
+# Also keep the copy at the top of the folder up to date. It isn't what gets published,
+# so if it can't be replaced because the app is open, the release can still go ahead.
+if ($appBuilt) { node scripts/copy-exe.mjs }
 Pop-Location
 if (-not $appBuilt) { Fail 'Building the desktop app failed.' }
 
-$appInstaller = Join-Path $appFolder "release\TradeRelay-Setup-$version.0.exe"
-if (-not (Test-Path $appInstaller)) { Fail "The desktop app's installer isn't at $appInstaller" }
-$appHash = (Get-FileHash $appInstaller -Algorithm SHA256).Hash.ToLower()
-Write-Host "Packaged $appInstaller"
+$appExe = Join-Path $appFolder 'release\TradeRelay.exe'
+if (-not (Test-Path $appExe)) { Fail "TradeRelay.exe isn't at $appExe" }
+$appHash = (Get-FileHash $appExe -Algorithm SHA256).Hash.ToLower()
+Write-Host "Packaged $appExe"
 Write-Host "  SHA-256 $appHash"
 
 if ($PackageOnly) { exit 0 }
@@ -126,11 +131,13 @@ if ($PackageOnly) { exit 0 }
 $notes = @"
 ## Desktop app
 
-Download **TradeRelay-Setup-$version.0.exe** below and run it. It finds your MT5 terminals, installs the EAs into them, and lets you connect accounts and change settings in one place. Windows may warn that the installer is from an unknown publisher, as it isn't code-signed.
+Download **TradeRelay.exe** below and double-click it: there is nothing to install. It finds your MT5 terminals, installs the EAs into them, and lets you connect accounts and change settings in one place. Its window takes about 10 seconds to appear.
 
-SHA-256 of TradeRelay-Setup-$version.0.exe: ``$appHash``
+Windows may warn that it comes from an unknown publisher, as it isn't code-signed. Choose **More info**, then **Run anyway**.
 
-## Install without the app
+SHA-256 of TradeRelay.exe: ``$appHash``
+
+## Install only the EAs, without the app
 
 1. Download **$name.zip** below and extract it.
 2. Double-click **Install TradeRelay.cmd**. It installs into every MetaTrader 5 terminal on the PC; start each terminal at least once first.
@@ -147,7 +154,7 @@ SHA-256 of ${name}.zip: ``$hash``
 $notesFile = Join-Path $releases "$name-notes.md"
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding $false))
 
-$arguments = @('release', 'create', $tag, $zip, $appInstaller, '--title', "TradeRelay $version", '--notes-file', $notesFile, '--target', $commit)
+$arguments = @('release', 'create', $tag, $appExe, $zip, '--title', "TradeRelay $version", '--notes-file', $notesFile, '--target', $commit)
 if ($Draft) { $arguments += '--draft' }
 gh @arguments
 if ($LASTEXITCODE -ne 0) { Fail 'Publishing the release failed.' }

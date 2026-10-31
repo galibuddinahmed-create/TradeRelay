@@ -1,7 +1,7 @@
 {
   "name": "traderelay",
   "productName": "TradeRelay",
-  "version": "2.20.0",
+  "version": "2.30.0",
   "description": "Connect your MetaTrader 5 accounts and control TradeRelay's settings.",
   "private": true,
   "author": "TradeRelay",
@@ -61,12 +61,6 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
           "target": "portable",
           "arch": [
             "x64"
@@ -76,13 +70,7 @@
       "icon": "resources/icon.ico"
     },
     "portable": {
-      "artifactName": "TradeRelay-${version}-portable.${ext}"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "artifactName": "TradeRelay-Setup-${version}.${ext}"
+      "artifactName": "TradeRelay.${ext}"
     }
   }
 }
