@@ -4,9 +4,10 @@ TradeRelay Receiver
 Copies the trades published by a TradeRelay Sender in another MT5 terminal on the
 same computer: opens, closes, partial closes, s/l and t/p changes, and pending orders.
 
-Each copied s/l is widened by a cost buffer (see the "S/L cost buffer" inputs). By
-default that is the extra spread this account has over the sender's account, plus
-this account's commission, converted into a price distance.
+Each copy's s/l and t/p are adjusted for costs (see "4. Spread and commission
+adjustments"). By default the s/l moves further from the entry by the extra spread
+this account has over the sender's, plus this account's commission converted into a
+price distance; and the t/p moves closer by the extra spread.
 
 Needs a hedging account. Copies are identified by this EA's magic number, and by an
 order comment of the form TR|<sender id> (or, with UseOriginalOrderComments or
@@ -14,22 +15,22 @@ UseCustomOrderComment, by a record kept in the terminal's global variables).
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.10"
+#property version     "2.20"
 #property description "Copies trades from a TradeRelay Sender on the same computer."
 
 #include <Trade\Trade.mqh>
 #include "TradeRelayCommon.mqh"
 
 enum ENUM_LOT_SIZING {
-   LOTS_FIXED,                   // Fixed lot size (FixedLotSize)
-   LOTS_MULTIPLIER,              // Sender lots x LotSizeMultiplier
-   LOTS_RISK_FACTOR,             // Sender lots x account size ratio x RiskFactor
-   LOTS_EQUITY_PER_LOT,          // 1 lot per EquityPerLot of equity
-   LOTS_BALANCE_PER_LOT,         // 1 lot per BalancePerLot of balance
-   LOTS_CASH_RISK_FIXED,         // Risk CashRiskFixed at the s/l
-   LOTS_CASH_RISK_EQUITY,        // Risk CashRiskPercent of equity at the s/l
-   LOTS_CASH_RISK_BALANCE,       // Risk CashRiskPercent of balance at the s/l
-   LOTS_NOTIONAL                 // Trade NotionalDepositVolume of notional value
+   LOTS_FIXED,                   // Fixed lots
+   LOTS_MULTIPLIER,              // Sender lots x multiplier
+   LOTS_RISK_FACTOR,             // Sender lots x account size ratio
+   LOTS_EQUITY_PER_LOT,          // Equity per lot
+   LOTS_BALANCE_PER_LOT,         // Balance per lot
+   LOTS_CASH_RISK_FIXED,         // Cash risk: fixed amount at the s/l
+   LOTS_CASH_RISK_EQUITY,        // % risk: percent of equity at the s/l
+   LOTS_CASH_RISK_BALANCE,       // % risk: percent of balance at the s/l
+   LOTS_NOTIONAL                 // Notional: fixed trade value
 };
 
 enum ENUM_BUY_SELL {
@@ -39,156 +40,163 @@ enum ENUM_BUY_SELL {
 };
 
 enum ENUM_EXISTING_CHECK {
-   EXISTING_OFF,                 // Off
-   EXISTING_ANY,                 // Skip if any trade/order on the symbol
-   EXISTING_SAME_DIRECTION       // Skip if a trade/order in the same direction
+   EXISTING_OFF,                 // Copy anyway
+   EXISTING_ANY,                 // Skip if I have any trade/order on the symbol
+   EXISTING_SAME_DIRECTION       // Skip if I have one in the same direction
 };
 
 enum ENUM_SPREAD_BUFFER {
-   SPREAD_BUFFER_NONE,           // None
-   SPREAD_BUFFER_DIFFERENCE,     // Receiver spread minus sender spread
-   SPREAD_BUFFER_FULL            // Full receiver spread
+   SPREAD_BUFFER_NONE,           // Nothing
+   SPREAD_BUFFER_DIFFERENCE,     // My spread minus the sender's spread
+   SPREAD_BUFFER_FULL            // My full spread
 };
 
 enum ENUM_COMMISSION_BUFFER {
-   COMMISSION_BUFFER_NONE,       // None
-   COMMISSION_BUFFER_FULL,       // Full receiver commission
-   COMMISSION_BUFFER_DIFFERENCE  // Receiver commission minus sender commission
+   COMMISSION_BUFFER_NONE,       // Nothing
+   COMMISSION_BUFFER_FULL,       // My full commission
+   COMMISSION_BUFFER_DIFFERENCE  // My commission minus the sender's commission
 };
 
-input group "=== Connection ==="
-input string Channel                          = "main";      // Channel name (must match the sender)
-input long   MagicNumber                      = 0;           // Magic number for this receiver's trades (0 = automatic from the channel)
-input int    PollIntervalMs                   = 100;         // How often to check the sender, in milliseconds
-input int    MaxHeartbeatAgeSeconds           = 10;          // Pause if the sender hasn't updated for this many seconds
+enum ENUM_ADJUST_SIDES {
+   ADJUST_BOTH_SIDES,            // Buys and sells
+   ADJUST_SELLS_ONLY             // Sells only (their s/l and t/p trigger on the ask)
+};
 
-input group "=== Symbols ==="
-input string ForexSymbolSuffix                = "";          // Forex symbol suffix on this account, e.g. .r (blank = automatic, none = no suffix)
-input string CustomSymbolMappings             = "";          // Sender=receiver symbols, e.g. EURUSDC=EURUSD,US30C=US30.cash
-input string CustomPipSizes                   = "";          // Pip sizes, e.g. XAUUSD=0.1,GER40=1 (default: from the price digits)
-input string CustomLotMultipliers             = "";          // Lot multipliers applied first, by this account's symbol, e.g. GER40.cash=0.1
+input group "1. Connection"
+input string Channel                          = "main";        // Channel name (the same as on the sender)
+input long   MagicNumber                      = 0;             // Magic number for copied trades (0 = automatic, from the channel)
+input int    MaxHeartbeatAgeSeconds           = 10;            // Pause if the sender stops updating for this many seconds
+input int    PollIntervalMs                   = 100;           // How often to check the sender, in milliseconds
 
-input group "=== Accept/reject entry signals ==="
-input bool   IgnoreNewEntrySignals            = false;       // Don't open new trades; only manage existing copies
-input bool   CopyPendingOrders                = true;        // Copy the sender's pending orders
-input string PermittedSymbols                 = "";          // Only these symbols (this account's names); start with ! to exclude them instead
-input ENUM_BUY_SELL BuySellOnly               = BUYSELL_BOTH; // Directions to copy
-input string IncludeTradingTimes              = "";          // Only copy new trades at these broker times every day, e.g. 7:15-11,14-16 (blank = any)
-input string Sunday_TradingTimes              = "00:00-23:59"; // Sunday trading times
-input string Monday_TradingTimes              = "00:00-23:59"; // Monday trading times
-input string Tuesday_TradingTimes             = "00:00-23:59"; // Tuesday trading times
-input string Wednesday_TradingTimes           = "00:00-23:59"; // Wednesday trading times
-input string Thursday_TradingTimes            = "00:00-23:59"; // Thursday trading times
-input string Friday_TradingTimes              = "00:00-23:59"; // Friday trading times
-input string Saturday_TradingTimes            = "00:00-23:59"; // Saturday trading times
-input double IgnoreOrdersSmallerThanLots      = 0;           // Skip trades smaller than this, after lot sizing (0 = off)
-input double IgnoreOrdersLargerThanLots       = 0;           // Skip trades larger than this, after lot sizing (0 = off)
-input double MinSenderLotSize                 = 0;           // Skip trades where the sender's lots are below this (0 = off)
-input double MaxSenderLotSize                 = 0;           // Skip trades where the sender's lots are above this (0 = off)
-input double MaxSpreadPips                    = 0;           // Skip new trades while the spread is wider than this (0 = off)
-input ENUM_EXISTING_CHECK CheckForExistingPosition = EXISTING_OFF; // Skip new trades if this account already has one on the symbol
-input int    MaxSignalAgeSeconds              = 0;           // Skip trades the sender offered more than this many seconds ago (0 = off)
+input group "2. Lot size"
+input ENUM_LOT_SIZING LotSizing               = LOTS_MULTIPLIER; // Sizing method (uses the setting below marked with its name)
+input double FixedLotSize                     = 0.10;          // [Fixed lots] Lots for every trade
+input double LotSizeMultiplier                = 1.0;           // [Sender lots x multiplier] Multiplier, e.g. 0.5 = half the sender's lots
+input double RiskFactor                       = 1.0;           // [Account size ratio] Factor x (my equity / sender's equity)
+input bool   CalculateRiskFactorFromBalance   = false;         // [Account size ratio] Compare balances instead of equity
+input double EquityPerLot                     = 10000;         // [Equity per lot] Equity for each 1.00 lot
+input double BalancePerLot                    = 10000;         // [Balance per lot] Balance for each 1.00 lot
+input double CashRiskFixed                    = 100;           // [Cash risk] Amount to lose at the s/l, incl. commission
+input double CashRiskPercent                  = 0.5;           // [% risk] Percent of equity or balance to lose at the s/l, incl. commission
+input double NotionalDepositVolume            = 100000;        // [Notional] Trade value in account currency
+input double MinLots                          = 0;             // Smallest lots to trade (0 = no minimum; not used with fixed lots)
+input double MaxLots                          = 0;             // Largest lots to trade (0 = no limit; not used with fixed lots)
+input bool   RoundUpToBrokerMinimum           = false;         // If lots come out below the broker's minimum: true = trade the minimum, false = skip
+input bool   LotSizingAlwaysRoundDown         = false;         // Round lots down to the broker's step (false = to the nearest step)
+input bool   CentAccount                      = false;         // This is a cent account
+input string CustomLotMultipliers             = "";            // Extra multiplier per symbol, applied first, e.g. GER40.cash=0.1
 
-input group "=== Accept/reject exit signals ==="
-input bool   IgnoreAllExitSignals             = false;       // Don't close or partially close copies when the sender does
-input string IgnoreExitSignalsForTicketIds    = "";          // Tickets on this account to leave alone, comma-separated
+input group "3. Stop loss and take profit"
+input bool   MirrorSLandTPChanges             = true;          // Follow the sender when it moves its s/l or t/p
+input double FixedSLPips                      = 0;             // My own s/l, this many pips from entry, instead of the sender's (0 = off)
+input double FixedTPPips                      = 0;             // My own t/p, this many pips from entry, instead of the sender's (0 = off)
+input double MinSLPips                        = 0;             // S/L at least this many pips from entry (0 = off)
+input double MaxSLPips                        = 0;             // S/L at most this many pips from entry; also used when the sender has none (0 = off)
+input double MaxTPPips                        = 0;             // T/P at most this many pips from entry; also used when the sender has none (0 = off)
+input double TrailingStopPips                 = 0;             // Trailing stop in pips, replacing the sender's s/l (0 = off)
 
-input group "=== Slippage management ==="
-input bool   TradeAllOrdersAtMarket           = false;       // Always trade at market, ignoring the sender's entry price
-input double AllowSlippagePips                = 5.0;         // Maximum pips worse than the sender's entry price
-input bool   PlaceLimitOrderIfSlipped         = true;        // If price has moved too far, place a limit order at the sender's entry
-input int    LimitOrderExpirationMinutes      = 200;         // Expiry for those limit orders, in minutes (0 = none)
-input double ImmediateCloseOnSlippagePips     = 0;           // Close a new trade straight away if it fills this many pips worse than expected (0 = off)
-input int    MarketOrderSlippageParameter     = 9999;        // Maximum deviation for market orders, in points
+input group "4. Spread and commission adjustments"
+input ENUM_SPREAD_BUFFER     SpreadBuffer     = SPREAD_BUFFER_DIFFERENCE;  // S/L: move further from entry by
+input ENUM_COMMISSION_BUFFER CommissionBuffer = COMMISSION_BUFFER_FULL;    // S/L: also move further by
+input ENUM_SPREAD_BUFFER     TPSpreadAdjust   = SPREAD_BUFFER_DIFFERENCE;  // T/P: move closer to entry by
+input ENUM_ADJUST_SIDES      SpreadAdjustSides = ADJUST_BOTH_SIDES;        // Apply the spread adjustments to
+input bool   BufferOnSenderModify             = true;          // Keep the adjustments when the sender moves its s/l or t/p
+input double DefaultCommissionPerLot          = 0.0;           // Round-turn commission per lot, for symbols with no closed trades in this account's history
 
-input group "=== Order management ==="
-input int    OrderRetries                     = 2;           // Retries for a market order after a requote or timeout
-input int    RequireSenderFillWithinMinutes   = 0;           // Close a filled pending copy if the sender's order hasn't filled within N minutes (0 = off)
-input bool   InvertTrades                     = false;       // Reverse every trade: buys become sells, s/l and t/p swap
-input bool   UseOriginalOrderComments         = false;       // Use the sender's order comments
-input string UseCustomOrderComment            = "";          // Use this comment on every order (overrides the above)
-input bool   PreventPartialExits              = false;       // Close the whole copy when the sender partially closes
-input bool   IgnorePartialExits               = false;       // Ignore the sender's partial closes; close only when it fully closes
-input double EntryOffsetPips                  = 0;           // Enter with a stop (+) or limit (-) order this many pips from the sender's entry (0 = off)
+input group "5. Entry and slippage"
+input bool   TradeAllOrdersAtMarket           = false;         // Always enter at market, whatever the price
+input double AllowSlippagePips                = 5.0;           // Enter at market if within this many pips of the sender's entry
+input bool   PlaceLimitOrderIfSlipped         = true;          // If price has moved further: true = limit order at the sender's entry, false = skip
+input int    LimitOrderExpirationMinutes      = 200;           // Cancel that limit order after this many minutes (0 = never)
+input double EntryOffsetPips                  = 0;             // Instead of market: a stop (+) or limit (-) order this many pips from the sender's entry (0 = off)
+input double ImmediateCloseOnSlippagePips     = 0;             // Close a new trade straight away if it fills this many pips worse than expected (0 = off)
+input int    MarketOrderSlippageParameter     = 9999;          // Most a market order may fill from the quoted price, in points
+input int    OrderRetries                     = 2;             // Retries after a requote or timeout
+input int    MaxSignalAgeSeconds              = 0;             // Skip trades the sender offered more than this many seconds ago (0 = any age)
 
-input group "=== Lot sizing ==="
-input ENUM_LOT_SIZING LotSizing               = LOTS_MULTIPLIER; // Lot sizing mode
-input double FixedLotSize                     = 0.10;        // Lots (fixed mode)
-input double LotSizeMultiplier                = 1.0;         // Multiplier (multiplier mode)
-input double RiskFactor                       = 1.0;         // Factor (account-ratio mode): sender lots x my equity / sender equity x factor
-input bool   CalculateRiskFactorFromBalance   = false;       // Account-ratio mode compares balances instead of equity
-input double EquityPerLot                     = 10000;       // Equity per lot (equity-per-lot mode)
-input double BalancePerLot                    = 10000;       // Balance per lot (balance-per-lot mode)
-input double CashRiskFixed                    = 100;         // Cash to risk at the s/l, incl. commission (fixed cash-risk mode)
-input double CashRiskPercent                  = 0.5;         // % of equity/balance to risk at the s/l, incl. commission (% cash-risk modes)
-input double NotionalDepositVolume            = 100000;      // Notional trade value in account currency (notional mode)
+input group "6. Which trades to copy"
+input bool   IgnoreNewEntrySignals            = false;         // Pause new trades (existing copies are still managed)
+input bool   CopyPendingOrders                = true;          // Copy pending orders
+input ENUM_BUY_SELL BuySellOnly               = BUYSELL_BOTH;  // Directions to copy
+input string PermittedSymbols                 = "";            // Only these symbols (my names, comma-separated); start with ! to exclude them instead
+input double MinSenderLotSize                 = 0;             // Skip if the sender's lots are below this (0 = off)
+input double MaxSenderLotSize                 = 0;             // Skip if the sender's lots are above this (0 = off)
+input double IgnoreOrdersSmallerThanLots      = 0;             // Skip if my lots would be below this (0 = off)
+input double IgnoreOrdersLargerThanLots       = 0;             // Skip if my lots would be above this (0 = off)
+input double MaxSpreadPips                    = 0;             // Skip if my spread is wider than this many pips (0 = off)
+input ENUM_EXISTING_CHECK CheckForExistingPosition = EXISTING_OFF; // If I already have a trade on the symbol
+input bool   InvertTrades                     = false;         // Reverse trades: buys become sells, and s/l and t/p swap
 
-input group "=== Lot sizing limits and settings ==="
-input double MaxLots                          = 0;           // Maximum lots (0 = no limit; not used in fixed mode)
-input double MinLots                          = 0;           // Minimum lots (0 = none; not used in fixed mode)
-input bool   CentAccount                      = false;       // This is a cent account (balance and equity are divided by 100 for sizing)
-input bool   RoundUpToBrokerMinimum           = false;       // Use the broker's minimum lots when sizing works out smaller (else skip)
-input bool   LotSizingAlwaysRoundDown         = false;       // Round lots down to the step (else to the nearest step)
+input group "7. Trading hours (broker time; e.g. 7:15-11,14-16; blank = any time)"
+input string IncludeTradingTimes              = "";            // Every day
+input string Monday_TradingTimes              = "00:00-23:59"; // Monday
+input string Tuesday_TradingTimes             = "00:00-23:59"; // Tuesday
+input string Wednesday_TradingTimes           = "00:00-23:59"; // Wednesday
+input string Thursday_TradingTimes            = "00:00-23:59"; // Thursday
+input string Friday_TradingTimes              = "00:00-23:59"; // Friday
+input string Saturday_TradingTimes            = "00:00-23:59"; // Saturday
+input string Sunday_TradingTimes              = "00:00-23:59"; // Sunday
 
-input group "=== S/L and T/P ==="
-input double FixedSLPips                      = 0;           // Use this s/l instead of the sender's (0 = off)
-input double FixedTPPips                      = 0;           // Use this t/p instead of the sender's (0 = off)
-input bool   MirrorSLandTPChanges             = true;        // Copy the sender's later s/l, t/p and pending price changes
-input double MinSLPips                        = 0;           // Keep the s/l at least this far from the entry (0 = off)
-input double MaxSLPips                        = 0;           // Keep the s/l at most this far from the entry; also used when there's none (0 = off)
-input double MaxCashRiskPerTrade              = 0;           // Skip trades risking more than this at the s/l, incl. commission (0 = off)
-input double MaxTPPips                        = 0;           // Keep the t/p at most this far from the entry; also used when there's none (0 = off)
-input double TrailingStopPips                 = 0;           // Trailing stop, replacing the sender's s/l (0 = off)
+input group "8. When the sender closes"
+input bool   IgnoreAllExitSignals             = false;         // Don't close copies when the sender closes (they close at their own s/l, t/p or by hand)
+input bool   PreventPartialExits              = false;         // When the sender partly closes: close the whole copy
+input bool   IgnorePartialExits               = false;         // When the sender partly closes: do nothing until it fully closes
+input int    RequireSenderFillWithinMinutes   = 0;             // Close my filled pending copy if the sender's hasn't filled within N minutes (0 = off)
+input string IgnoreExitSignalsForTicketIds    = "";            // My tickets to leave alone, comma-separated
 
-input group "=== S/L cost buffer ==="
-input ENUM_SPREAD_BUFFER     SpreadBuffer     = SPREAD_BUFFER_DIFFERENCE;  // Spread added to the s/l
-input ENUM_COMMISSION_BUFFER CommissionBuffer = COMMISSION_BUFFER_FULL;    // Commission added to the s/l
-input double DefaultCommissionPerLot          = 0.0;         // Round-turn commission per lot, if not found in this account's history
-input bool   BufferOnSenderModify             = true;        // Keep the buffer when the sender moves its s/l (else copy later moves exactly)
+input group "9. Account protection"
+input double   StopTradingBelowEquity           = 0;           // Stop and close all copies if equity falls below this (0 = off)
+input double   StopTradingAtDrawdownPercent     = 0;           // Stop and close all copies at this % drawdown, e.g. 5 (0 = off)
+input bool     CalculateProfitFromOwnOrdersOnly = false;       // Drawdown counts copied trades only (false = the whole account)
+input datetime BalanceDateForDrawdown           = 0;           // Measure drawdown from the balance on this date (blank = current balance)
+input double   MaxCashRiskPerTrade              = 0;           // Skip trades that would lose more than this at the s/l, incl. commission (0 = off)
+input int      MaxOpenOrders_Total              = 0;           // Most open trades and orders on the whole account (0 = no limit)
+input int      MaxOpenOrders_FromCopier         = 0;           // Most open copies (0 = no limit)
+input int      MaxTradesPerDay_Total            = 0;           // Most trades a day on the whole account (0 = no limit)
+input int      MaxTradesPerDay_FromCopier       = 0;           // Most copies a day (0 = no limit)
+input int      MaxLosingTradesPerDay_Total      = 0;           // Stop copying after this many losing trades today, whole account (0 = off)
+input int      MaxLosingTradesPerDay_FromCopier = 0;           // Stop copying after this many losing copies today (0 = off)
 
-input group "=== Account management ==="
-input double   StopTradingBelowEquity           = 0;         // Stop and close this receiver's trades if equity falls below this (0 = off)
-input double   StopTradingAtDrawdownPercent     = 0;         // Stop and close this receiver's trades at this % drawdown, e.g. -5 (0 = off)
-input bool     CalculateProfitFromOwnOrdersOnly = false;     // Drawdown counts only this receiver's trades
-input datetime BalanceDateForDrawdown           = 0;         // Measure drawdown from the balance on this date (blank = current balance)
-input int      MaxOpenOrders_Total              = 0;         // Skip new trades if the account would have more open trades/orders than this (0 = off)
-input int      MaxOpenOrders_FromCopier         = 0;         // The same, counting only this receiver's trades
-input int      MaxTradesPerDay_Total            = 0;         // Skip new trades after this many trades today (0 = off)
-input int      MaxTradesPerDay_FromCopier       = 0;         // The same, counting only this receiver's trades
-input int      MaxLosingTradesPerDay_Total      = 0;         // Skip new trades after this many losing trades today (0 = off)
-input int      MaxLosingTradesPerDay_FromCopier = 0;         // The same, counting only this receiver's trades
+input group "10. Symbol names and pip sizes"
+input string CustomSymbolMappings             = "";            // Sender symbol = my symbol, e.g. EURUSDC=EURUSD,US30C=US30.cash (blank = automatic)
+input string ForexSymbolSuffix                = "";            // My forex symbol suffix, e.g. .r (blank = automatic, none = no suffix)
+input string CustomPipSizes                   = "";            // Pip sizes, e.g. XAUUSD=0.1,US30.cash=1 (default: 10 points on 3/5-digit prices, else 1 point)
 
-input group "=== Dashboard ==="
-input bool   ShowDashboard                    = true;        // Show the dashboard on the chart (click it to collapse)
-input ENUM_DASHBOARD_CORNER DashboardCorner   = DASHBOARD_TOP_LEFT; // Dashboard position
-input int    DashboardScale                   = 100;         // Dashboard size in %, e.g. 125 or 150 on high-resolution screens
-input string UserDescription                  = "";          // Description shown on the dashboard
-input color  BackgroundColour                 = C'24,28,36';    // Dashboard background colour
-input color  LabelColour                      = C'228,232,238'; // Dashboard text colour
-input color  AccentColour                     = C'32,201,151';  // Dashboard accent colour
+input group "11. Order comments"
+input bool   UseOriginalOrderComments         = false;         // Use the sender's order comments
+input string UseCustomOrderComment            = "";            // Use this comment on every copy (overrides the above)
 
-input group "=== Alerts and notifications ==="
-input bool   NewOrders_AlertOnScreen          = false;       // Pop-up alert when a trade is copied
-input bool   NewOrders_AlertByEmail           = false;       // Email when a trade is copied
-input bool   ClosedOrders_AlertOnScreen       = false;       // Pop-up alert when a copy closes
-input bool   ClosedOrders_AlertByEmail        = false;       // Email when a copy closes
-input bool   RejectedOrders_AlertOnScreen     = true;        // Pop-up alert when a trade isn't copied
-input bool   RejectedOrders_AlertByEmail      = false;       // Email when a trade isn't copied
-input bool   Problems_AlertByEmail            = false;       // Email other problems (they always show in the Experts log)
-input int    AlertIfHeartbeatMissingSeconds   = 0;           // Alert if the sender hasn't updated for this many seconds (0 = off)
-input bool   NoHeartbeat_AlertOnScreen        = true;        // Missing heartbeat: pop-up alert
-input bool   NoHeartbeat_AlertByEmail         = false;       // Missing heartbeat: email
+input group "12. Dashboard"
+input bool   ShowDashboard                    = true;          // Show the dashboard (click it to collapse)
+input ENUM_DASHBOARD_CORNER DashboardCorner   = DASHBOARD_TOP_LEFT; // Position
+input int    DashboardScale                   = 100;           // Size in %, e.g. 125 or 150 on high-resolution screens
+input string UserDescription                  = "";            // Description shown on the dashboard
+input color  BackgroundColour                 = C'24,28,36';    // Background colour
+input color  LabelColour                      = C'228,232,238'; // Text colour
+input color  AccentColour                     = C'32,201,151';  // Accent colour
 
-input group "=== Text for screen/email alerts ==="
-input string OrderOpen_ScreenAlertText        = "New order opened: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}";
-input string OrderOpen_EmailSubjectLine       = "New order opened on a/c {ACC}: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}";
-input string OrderOpen_EmailBody              = "New order opened on a/c {ACC}: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}. Stop-loss at {SL} and take-profit at {TP}.";
-input string OrderClose_ScreenAlertText       = "Order {CLOSEORDELETE}: ticket #{TICKET} closed at p/l of {CURR} {PNL}";
-input string OrderClose_EmailSubjectLine      = "Order {CLOSEORDELETE}: ticket #{TICKET} closed at p/l of {CURR} {PNL}";
-input string OrderClose_EmailBody             = "Ticket #{TICKET}: {BUYSELL} {LOTS} lots {SYMBOL}. Opened on {OPENTIME} @ {OPENPRICE}, closed on {CLOSETIME} @ {CLOSEPRICE}.";
-input string NoHeartbeat_ScreenAlertText      = "No heartbeat for TradeRelay receiver on account {ACC}";
-input string NoHeartbeat_EmailSubjectLine     = "No heartbeat for TradeRelay receiver on account {ACC}";
-input string NoHeartbeat_EmailBody            = "No heartbeat for TradeRelay receiver on account {ACC}";
+input group "13. Alerts"
+input bool   NewOrders_AlertOnScreen          = false;         // Pop-up when a trade is copied
+input bool   NewOrders_AlertByEmail           = false;         // Email when a trade is copied
+input bool   ClosedOrders_AlertOnScreen       = false;         // Pop-up when a copy closes
+input bool   ClosedOrders_AlertByEmail        = false;         // Email when a copy closes
+input bool   RejectedOrders_AlertOnScreen     = true;          // Pop-up when a trade isn't copied, with the reason
+input bool   RejectedOrders_AlertByEmail      = false;         // Email when a trade isn't copied
+input bool   Problems_AlertByEmail            = false;         // Email other problems (they always show in the Experts log)
+input int    AlertIfHeartbeatMissingSeconds   = 0;             // Alert if the sender hasn't updated for this many seconds (0 = off)
+input bool   NoHeartbeat_AlertOnScreen        = true;          // Missing sender: pop-up
+input bool   NoHeartbeat_AlertByEmail         = false;         // Missing sender: email
+
+input group "14. Alert text ({TICKET} {SYMBOL} {LOTS} {BUYSELL} {OPENPRICE} {SL} {TP} {PNL} {CURR} {ACC}...)"
+input string OrderOpen_ScreenAlertText        = "New order opened: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}"; // Copied: pop-up text
+input string OrderOpen_EmailSubjectLine       = "New order opened on a/c {ACC}: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}"; // Copied: email subject
+input string OrderOpen_EmailBody              = "New order opened on a/c {ACC}: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}. Stop-loss at {SL} and take-profit at {TP}."; // Copied: email text
+input string OrderClose_ScreenAlertText       = "Order {CLOSEORDELETE}: ticket #{TICKET} closed at p/l of {CURR} {PNL}"; // Closed: pop-up text
+input string OrderClose_EmailSubjectLine      = "Order {CLOSEORDELETE}: ticket #{TICKET} closed at p/l of {CURR} {PNL}"; // Closed: email subject
+input string OrderClose_EmailBody             = "Ticket #{TICKET}: {BUYSELL} {LOTS} lots {SYMBOL}. Opened on {OPENTIME} @ {OPENPRICE}, closed on {CLOSETIME} @ {CLOSEPRICE}."; // Closed: email text
+input string NoHeartbeat_ScreenAlertText      = "No heartbeat for TradeRelay receiver on account {ACC}"; // Missing sender: pop-up text
+input string NoHeartbeat_EmailSubjectLine     = "No heartbeat for TradeRelay receiver on account {ACC}"; // Missing sender: email subject
+input string NoHeartbeat_EmailBody            = "No heartbeat for TradeRelay receiver on account {ACC}"; // Missing sender: email text
 
 
 
@@ -1025,7 +1033,7 @@ void SyncStops(ReceiverCopy& copy, SenderItem& item)
       sl = ClampSL(copy.symbol, copy.type, price, DesiredSL(item.id, item.symbol, copy.symbol, copy.type, senderSL));
    }
    double tp = copy.tp;
-   if (FixedTPPips <= 0) tp = ClampTP(copy.symbol, copy.type, price, NormalisePrice(copy.symbol, senderTP));
+   if (FixedTPPips <= 0) tp = ClampTP(copy.symbol, copy.type, price, DesiredTP(item.id, item.symbol, copy.symbol, copy.type, senderTP, price));
 
    if (IsSamePrice(copy.symbol, sl, copy.sl) && IsSamePrice(copy.symbol, tp, copy.tp) && IsSamePrice(copy.symbol, price, copy.price)) return;
 
@@ -1201,12 +1209,13 @@ void OpenCopy(SenderItem& item)
    }
    bool isMarketOrder = (orderType == ORDER_TYPE_BUY || orderType == ORDER_TYPE_SELL);
 
-   // S/L and t/p
+   // S/L and t/p, adjusted for spread and commission
    double senderSL = InvertTrades ? item.tp : item.sl;
    double senderTP = InvertTrades ? item.sl : item.tp;
-   double buffer = 0;
-   double sl = InitialSL(item.symbol, symbol, orderType, entry, senderSL, buffer);
-   double tp = InitialTP(symbol, orderType, entry, senderTP);
+   double slBuffer = 0, tpBuffer = 0;
+   if (senderSL > 0 || senderTP > 0) CalculateCosts(item.symbol, symbol, orderType, slBuffer, tpBuffer);
+   double sl = InitialSL(symbol, orderType, entry, senderSL, slBuffer);
+   double tp = InitialTP(symbol, orderType, entry, senderTP, tpBuffer);
 
    // Lots
    string why = "";
@@ -1237,12 +1246,14 @@ void OpenCopy(SenderItem& item)
    GlobalVariableSet(GVName("ivol", item.id), lots);
    GlobalVariableSet(GVName("map", ticket), (double)item.id);
    if (linked) GlobalVariableSet(GVName("lim", ticket), 1);
-   if (senderSL > 0) SaveBuffer(item.id, buffer, senderSL);
+   if (senderSL > 0) SaveBuffer(item.id, slBuffer, senderSL);
+   if (senderTP > 0) SaveTPBuffer(item.id, tpBuffer, senderTP);
    ClearAttempts(key);
 
    double fillPrice = (isMarketOrder && glTrade.ResultPrice() > 0) ? glTrade.ResultPrice() : entry;
-   Log(StringFormat("Copied sender trade %s as #%s: %s %s lots %s @ %s, s/l %s (sender %s), t/p %s", id, IdToString(ticket), TypeName(orderType),
-                    DoubleToString(lots, 2), symbol, PriceText(symbol, fillPrice), PriceText(symbol, sl), PriceText(symbol, senderSL), PriceText(symbol, tp)));
+   Log(StringFormat("Copied sender trade %s as #%s: %s %s lots %s @ %s, s/l %s (sender %s), t/p %s (sender %s)", id, IdToString(ticket),
+                    TypeName(orderType), DoubleToString(lots, 2), symbol, PriceText(symbol, fillPrice), PriceText(symbol, sl),
+                    PriceText(symbol, senderSL), PriceText(symbol, tp), PriceText(symbol, senderTP)));
 
    AlertInfo info;
    ZeroAlertInfo(info);
@@ -1507,30 +1518,24 @@ double NormaliseLots(string symbol, double lots, bool fixedSize, string& why)
 S/L and t/p
 ************************************************************************************* */
 
-double InitialSL(string senderSymbol, string symbol, int type, double entry, double senderSL, double& buffer)
+double InitialSL(string symbol, int type, double entry, double senderSL, double buffer)
 {
    double pip = Pip(symbol);
    bool isBuy = IsBuyType(type);
-   buffer = 0;
 
    if (TrailingStopPips > 0) return NormalisePrice(symbol, isBuy ? entry - TrailingStopPips * pip : entry + TrailingStopPips * pip);
    if (FixedSLPips > 0) return NormalisePrice(symbol, isBuy ? entry - FixedSLPips * pip : entry + FixedSLPips * pip);
 
-   double sl = 0;
-   if (senderSL > 0) {
-      buffer = CalculateBuffer(senderSymbol, symbol);
-      sl = WidenSL(symbol, type, senderSL, buffer);
-   }
-   return ClampSL(symbol, type, entry, sl);
+   return ClampSL(symbol, type, entry, WidenSL(symbol, type, senderSL, buffer));
 }
 
-double InitialTP(string symbol, int type, double entry, double senderTP)
+double InitialTP(string symbol, int type, double entry, double senderTP, double buffer)
 {
    if (FixedTPPips > 0) {
       double distance = FixedTPPips * Pip(symbol);
       return NormalisePrice(symbol, IsBuyType(type) ? entry + distance : entry - distance);
    }
-   return ClampTP(symbol, type, entry, NormalisePrice(symbol, senderTP));
+   return ClampTP(symbol, type, entry, ShrinkTP(symbol, type, entry, senderTP, buffer));
 }
 
 // Applies MinSLPips and MaxSLPips (which also supplies a s/l when there is none).
@@ -1569,8 +1574,10 @@ double ClampTP(string symbol, int type, double entry, double tp)
    return NormalisePrice(symbol, isBuy ? entry + maxDistance : entry - maxDistance);
 }
 
-// Spread and commission buffer for a trade, as a price distance on this account's symbol
-double CalculateBuffer(string senderSymbol, string symbol)
+// The cost adjustments for a trade, as price distances on this account's symbol:
+// how far to move the s/l away from the entry (spread + commission), and how far
+// to move the t/p towards it (spread)
+void CalculateCosts(string senderSymbol, string symbol, int type, double& slBuffer, double& tpBuffer)
 {
    double senderSpread = 0, senderCommission = 0;
    int s = FindSenderSymbol(senderSymbol);
@@ -1579,22 +1586,53 @@ double CalculateBuffer(string senderSymbol, string symbol)
       senderCommission = glSnapSymbols[s].commissionDistance;
    }
 
+   // A sell's s/l and t/p trigger on the ask, so a wider spread reaches them sooner (s/l)
+   // or later (t/p). A buy's trigger on the bid, which the spread doesn't move.
    double spread = GetSpread(symbol);
-   double spreadPart = 0;
-   if (SpreadBuffer == SPREAD_BUFFER_FULL) spreadPart = spread;
-   if (SpreadBuffer == SPREAD_BUFFER_DIFFERENCE) spreadPart = MathMax(0, spread - senderSpread);
+   double extraSpread = MathMax(0, spread - senderSpread);
+   bool spreadApplies = (SpreadAdjustSides == ADJUST_BOTH_SIDES) || !IsBuyType(type);
+
+   double slSpread = 0, tpSpread = 0;
+   if (spreadApplies) {
+      if (SpreadBuffer == SPREAD_BUFFER_FULL) slSpread = spread;
+      if (SpreadBuffer == SPREAD_BUFFER_DIFFERENCE) slSpread = extraSpread;
+      if (TPSpreadAdjust == SPREAD_BUFFER_FULL) tpSpread = spread;
+      if (TPSpreadAdjust == SPREAD_BUFFER_DIFFERENCE) tpSpread = extraSpread;
+   }
 
    double commission = (CommissionBuffer != COMMISSION_BUFFER_NONE) ? GetCommissionDistance(symbol, DefaultCommissionPerLot) : 0;
-   double commissionPart = 0;
-   if (CommissionBuffer == COMMISSION_BUFFER_FULL) commissionPart = commission;
-   if (CommissionBuffer == COMMISSION_BUFFER_DIFFERENCE) commissionPart = MathMax(0, commission - senderCommission);
+   double slCommission = 0;
+   if (CommissionBuffer == COMMISSION_BUFFER_FULL) slCommission = commission;
+   if (CommissionBuffer == COMMISSION_BUFFER_DIFFERENCE) slCommission = MathMax(0, commission - senderCommission);
+
+   slBuffer = slSpread + slCommission;
+   tpBuffer = tpSpread;
 
    int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS) + 1;
-   Print("S/L buffer for ", symbol, ": spread ", DoubleToString(spread, digits), " (sender ", DoubleToString(senderSpread, digits),
-         ") -> ", DoubleToString(spreadPart, digits), ", commission ", DoubleToString(commission, digits),
-         " (sender ", DoubleToString(senderCommission, digits), ") -> ", DoubleToString(commissionPart, digits));
+   Print("Cost adjustments for ", TypeName(type), " ", symbol, ": spread ", DoubleToString(spread, digits),
+         " (sender ", DoubleToString(senderSpread, digits), "), commission ", DoubleToString(commission, digits),
+         " (sender ", DoubleToString(senderCommission, digits), "). S/L further by ", DoubleToString(slSpread, digits),
+         " + ", DoubleToString(slCommission, digits), "; t/p closer by ", DoubleToString(tpSpread, digits));
+}
 
-   return spreadPart + commissionPart;
+// Moves a t/p closer to the entry by the buffer, rounded inwards to the tick size.
+// Left as it is if that would take it past the entry.
+double ShrinkTP(string symbol, int type, double entry, double tp, double buffer)
+{
+   if (tp <= 0) return 0;
+   if (buffer <= 0) return NormalisePrice(symbol, tp);
+
+   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double tickSize = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);
+   if (tickSize <= 0) tickSize = SymbolInfoDouble(symbol, SYMBOL_POINT);
+
+   bool isBuy = IsBuyType(type);
+   double shrunk = isBuy ? tp - buffer : tp + buffer;
+   if (tickSize > 0) shrunk = isBuy ? MathFloor(shrunk / tickSize + 0.000001) * tickSize : MathCeil(shrunk / tickSize - 0.000001) * tickSize;
+   shrunk = NormalizeDouble(shrunk, digits);
+
+   bool beyondEntry = isBuy ? shrunk <= entry : shrunk >= entry;
+   return beyondEntry ? NormalisePrice(symbol, tp) : shrunk;
 }
 
 // Moves a s/l further away from the entry by the buffer, rounded outwards to the tick size
@@ -1624,13 +1662,32 @@ double DesiredSL(ulong senderId, string senderSymbol, string symbol, int type, d
 
    double buffer = 0, baseSL = 0;
    if (!LoadBuffer(senderId, buffer, baseSL)) {
-      buffer = CalculateBuffer(senderSymbol, symbol);
+      double tpBuffer = 0;
+      CalculateCosts(senderSymbol, symbol, type, buffer, tpBuffer);
       baseSL = senderSL;
       SaveBuffer(senderId, buffer, baseSL);
    }
 
    if (BufferOnSenderModify || IsSamePrice(symbol, senderSL, baseSL)) return WidenSL(symbol, type, senderSL, buffer);
    return NormalisePrice(symbol, senderSL);
+}
+
+// The t/p this account should have, given the sender's current t/p (its s/l when
+// inverting). Like the s/l, the adjustment is worked out once and then reused.
+double DesiredTP(ulong senderId, string senderSymbol, string symbol, int type, double senderTP, double entry)
+{
+   if (senderTP <= 0) return 0;
+
+   double buffer = 0, baseTP = 0;
+   if (!LoadTPBuffer(senderId, buffer, baseTP)) {
+      double slBuffer = 0;
+      CalculateCosts(senderSymbol, symbol, type, slBuffer, buffer);
+      baseTP = senderTP;
+      SaveTPBuffer(senderId, buffer, baseTP);
+   }
+
+   if (BufferOnSenderModify || IsSamePrice(symbol, senderTP, baseTP)) return ShrinkTP(symbol, type, entry, senderTP, buffer);
+   return NormalisePrice(symbol, senderTP);
 }
 
 
@@ -1805,8 +1862,10 @@ int CountLosingTradesToday(bool ownOnly)
 /* *************************************************************************************
 Records kept in terminal global variables, so that they survive restarts:
    TR.<magic>.done.<sender id>   sender trade already copied or skipped
-   TR.<magic>.buf.<sender id>    s/l buffer
-   TR.<magic>.base.<sender id>   sender's s/l when the buffer was worked out
+   TR.<magic>.buf.<sender id>    s/l adjustment
+   TR.<magic>.base.<sender id>   sender's s/l when the s/l adjustment was worked out
+   TR.<magic>.tpb.<sender id>    t/p adjustment
+   TR.<magic>.tpbase.<sender id> sender's t/p when the t/p adjustment was worked out
    TR.<magic>.ivol.<sender id>   lots this account opened
    TR.<magic>.map.<ticket>       sender id, for copies whose comment doesn't hold it
    TR.<magic>.lim.<ticket>       order is a slippage/offset order for a sender position
@@ -1846,6 +1905,23 @@ bool LoadBuffer(ulong senderId, double& buffer, double& baseSL)
 
    buffer = GlobalVariableGet(nameBuffer);
    baseSL = GlobalVariableGet(nameBase);
+   return true;
+}
+
+void SaveTPBuffer(ulong senderId, double buffer, double baseTP)
+{
+   GlobalVariableSet(GVName("tpb", senderId), buffer);
+   GlobalVariableSet(GVName("tpbase", senderId), baseTP);
+}
+
+bool LoadTPBuffer(ulong senderId, double& buffer, double& baseTP)
+{
+   string nameBuffer = GVName("tpb", senderId);
+   string nameBase = GVName("tpbase", senderId);
+   if (!GlobalVariableCheck(nameBuffer) || !GlobalVariableCheck(nameBase)) return false;
+
+   buffer = GlobalVariableGet(nameBuffer);
+   baseTP = GlobalVariableGet(nameBase);
    return true;
 }
 
@@ -2395,24 +2471,33 @@ string LotSizingText()
    return "Sender lots " + Times() + " " + Num(LotSizeMultiplier);
 }
 
-string BufferText()
+string SpreadText(ENUM_SPREAD_BUFFER setting)
 {
-   string spread = "";
-   if (SpreadBuffer == SPREAD_BUFFER_DIFFERENCE) spread = "extra spread over the sender";
-   if (SpreadBuffer == SPREAD_BUFFER_FULL) spread = "full spread";
+   if (setting == SPREAD_BUFFER_DIFFERENCE) return "extra spread";
+   if (setting == SPREAD_BUFFER_FULL) return "full spread";
+   return "";
+}
 
+// e.g. "S/L further by extra spread + commission · t/p closer by extra spread"
+string CostsText()
+{
+   string sl = SpreadText(SpreadBuffer);
    string commission = "";
    if (CommissionBuffer == COMMISSION_BUFFER_FULL) commission = "commission";
-   if (CommissionBuffer == COMMISSION_BUFFER_DIFFERENCE) commission = "extra commission over the sender";
+   if (CommissionBuffer == COMMISSION_BUFFER_DIFFERENCE) commission = "extra commission";
+   if (commission != "") sl = (sl == "") ? commission : sl + " + " + commission;
+   string tp = SpreadText(TPSpreadAdjust);
+   if (sl == "" && tp == "") return "Off";
 
-   string text = spread;
-   if (commission != "") text = (text == "") ? commission : text + " + " + commission;
-   if (text == "") return "Off";
-
-   text = Capitalised(text);
-   if (CommissionBuffer != COMMISSION_BUFFER_NONE && DefaultCommissionPerLot > 0) text = Joined(text, "default " + Num(DefaultCommissionPerLot) + "/lot");
-   if (!BufferOnSenderModify) text = Joined(text, "first s/l only");
-   return text;
+   string text = "";
+   if (sl != "") text = "s/l further by " + sl;
+   if (tp != "") text = Joined(text, "t/p closer by " + tp);
+   if (SpreadAdjustSides == ADJUST_SELLS_ONLY && (SpreadBuffer != SPREAD_BUFFER_NONE || TPSpreadAdjust != SPREAD_BUFFER_NONE)) {
+      text = Joined(text, "spread on sells only");
+   }
+   if (CommissionBuffer != COMMISSION_BUFFER_NONE && DefaultCommissionPerLot > 0) text = Joined(text, "default commission " + Num(DefaultCommissionPerLot) + "/lot");
+   if (!BufferOnSenderModify) text = Joined(text, "first s/l and t/p only");
+   return Capitalised(text);
 }
 
 string EntryText()
@@ -2502,7 +2587,9 @@ string HoursText()
    days[4] = Thursday_TradingTimes;
    days[5] = Friday_TradingTimes;
    days[6] = Saturday_TradingTimes;
-   for (int i = 0; i < 7; i++) {
+   // Monday first, as in the inputs
+   for (int k = 1; k <= 7; k++) {
+      int i = k % 7;
       string day = Trim(days[i]);
       if (day != "" && day != "00:00-23:59" && day != "0:00-23:59" && day != "0-23") text = Joined(text, names[i] + " " + day);
    }
@@ -2558,13 +2645,14 @@ void BuildSettingsSummary()
    if (ArraySize(glLotMultiplierSymbols) > 0) limits = Joined(limits, "per-symbol multipliers");
    AddSetting("Lot limits", Capitalised(limits));
 
-   AddSetting("Stop buffer", BufferText());
-   AddSetting("Entry", EntryText());
+   // In the same order as the input groups
    AddSetting("Stop loss", StopLossText());
    AddSetting("Take profit", TakeProfitText());
-   AddSetting("Exits", ExitsText());
-   AddSetting("Filters", FiltersText());
+   AddSetting("Costs", CostsText());
+   AddSetting("Entry", EntryText());
+   AddSetting("Which trades", FiltersText());
    AddSetting("Trading hours", HoursText());
+   AddSetting("Sender closes", ExitsText());
    AddSetting("Protection", ProtectionText());
-   AddSetting("Options", OptionsText());
+   AddSetting("Other", OptionsText());
 }

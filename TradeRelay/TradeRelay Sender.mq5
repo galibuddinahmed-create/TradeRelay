@@ -10,55 +10,61 @@ investor password.
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.10"
+#property version     "2.20"
 #property description "Publishes this account's trades to TradeRelay Receivers on the same computer."
 
 #include "TradeRelayCommon.mqh"
 
-input group "=== Connection ==="
-input string Channel                    = "main";   // Channel name(s): comma-separated to send to several receivers
-input int    TradeWatchFrequencyMS      = 250;      // How often to check for changes and publish, in milliseconds
-input int    StartupDelaySeconds        = 5;        // After connecting, wait this long before publishing trades
+input group "1. Connection"
+input string Channel                    = "main";   // Channel name (separate several with commas to feed several receivers)
+input int    TradeWatchFrequencyMS      = 250;      // How often to publish trade changes, in milliseconds
+input int    StartupDelaySeconds        = 5;        // After connecting, wait this many seconds before publishing (MT5 can briefly show no trades)
 
-input group "=== Orders to include ==="
-input string IncludeSymbols             = "";       // Only these symbols, comma-separated; start with ! to exclude them instead (blank = all)
-input string IncludeMagicNumbers        = "";       // Only these magic numbers (0 = manual); ranges like 100-799; ! to exclude; or file:name.txt
-input string IncludeOrderComments       = "";       // Only orders whose comment contains one of these; "quoted" = exact match; ! to exclude
+input group "2. Which trades to send"
 input bool   IncludePendingOrders       = false;    // Send pending orders
-input bool   RequireStopLoss            = true;     // Don't send a new order until it has a s/l
+input string IncludeSymbols             = "";       // Only these symbols, comma-separated; start with ! to exclude them instead (blank = all)
+input string IncludeMagicNumbers        = "";       // Only these magic numbers (0 = manual trades); ranges like 100-799; ! to exclude; or file:name.txt
+input string IncludeOrderComments       = "";       // Only trades whose comment contains one of these; "quoted" = exact; ! to exclude
 input bool   CopyMT5WorkingMarketOrders = false;    // Send market orders before the broker confirms them (faster; a rejected order is copied briefly)
-input bool   AllowExistingOrders        = false;    // Also send orders which were already open when the sender started
 
-input group "=== Lot sizing and pricing ==="
-input double UseFixedLotSize            = 0;        // Report this lot size for every order (0 = off)
-input double LotSizeMultiplier          = 1.0;      // Multiply reported lot sizes by this
-input string SymbolMultipliers          = "";       // Per-symbol multipliers, e.g. GBPUSD=2,USDCHF=0.5 (override LotSizeMultiplier)
-input bool   BroadcastAllOrdersAtMarket = false;    // Tell receivers to trade at market, ignoring slippage from the sender's entry
-input bool   HideSLandTP                = false;    // Don't send s/l and t/p
-input double AddPipsToSL                = 0;        // Move the sent s/l this many pips further from the entry
-input double AddPipsToTP                = 0;        // Move the sent t/p this many pips further from the entry
-input double FixedSLPipsIfNone          = 0;        // Send a s/l this many pips from the entry when an order has none (0 = off)
-input double WaitForProfitPips          = 0;        // Don't send a new position until it is this many pips in profit (0 = off)
-input int    WaitForSeconds             = 0;        // Don't send a new position until it is this many seconds old (0 = off)
-input bool   SendOrderComments          = true;     // Send order comments (for the receiver's UseOriginalOrderComments)
-input string CustomPipSizes             = "";       // Pip sizes, e.g. XAUUSD=0.1,GER40=1 (default: from the price digits)
-input double DefaultCommissionPerLot    = 0.0;      // Round-turn commission per lot, if not found in this account's history
+input group "3. When to send new trades"
+input bool   RequireStopLoss            = true;     // Wait until a new trade has a s/l
+input int    WaitForSeconds             = 0;        // Wait until a new trade is this many seconds old (0 = off)
+input double WaitForProfitPips          = 0;        // Wait until a new trade is this many pips in profit (0 = off)
+input bool   AllowExistingOrders        = false;    // Also send trades that were already open when the sender started
+input bool   BroadcastAllOrdersAtMarket = false;    // Tell receivers to enter at market, however far price has moved
 
-input group "=== Dashboard ==="
-input bool   ShowDashboard              = true;     // Show the dashboard on the chart (click it to collapse)
-input ENUM_DASHBOARD_CORNER DashboardCorner = DASHBOARD_TOP_LEFT; // Dashboard position
-input int    DashboardScale             = 100;      // Dashboard size in %, e.g. 125 or 150 on high-resolution screens
+input group "4. Lot size sent"
+input double UseFixedLotSize            = 0;        // Send this lot size for every trade (0 = the real lot size)
+input double LotSizeMultiplier          = 1.0;      // Multiply the lot size sent by this
+input string SymbolMultipliers          = "";       // Multiplier per symbol, e.g. GBPUSD=2,USDCHF=0.5 (instead of the one above)
+
+input group "5. Stop loss and take profit sent"
+input bool   HideSLandTP                = false;    // Don't send the s/l and t/p
+input double AddPipsToSL                = 0;        // Move the s/l sent this many pips further from the entry
+input double AddPipsToTP                = 0;        // Move the t/p sent this many pips further from the entry
+input double FixedSLPipsIfNone          = 0;        // Send a s/l this many pips from the entry when a trade has none (0 = off)
+
+input group "6. Costs and pip sizes"
+input double DefaultCommissionPerLot    = 0.0;      // Round-turn commission per lot, for symbols with no closed trades in this account's history
+input string CustomPipSizes             = "";       // Pip sizes, e.g. XAUUSD=0.1,GER40=1 (default: 10 points on 3/5-digit prices, else 1 point)
+
+input group "7. Dashboard"
+input bool   ShowDashboard              = true;     // Show the dashboard (click it to collapse)
+input ENUM_DASHBOARD_CORNER DashboardCorner = DASHBOARD_TOP_LEFT; // Position
+input int    DashboardScale             = 100;      // Size in %, e.g. 125 or 150 on high-resolution screens
 input string UserDescription            = "";       // Description shown on the dashboard
-input color  BackgroundColour           = C'24,28,36';    // Dashboard background colour
-input color  LabelColour                = C'228,232,238'; // Dashboard text colour
-input color  AccentColour               = C'72,149,239';  // Dashboard accent colour
+input color  BackgroundColour           = C'24,28,36';    // Background colour
+input color  LabelColour                = C'228,232,238'; // Text colour
+input color  AccentColour               = C'72,149,239';  // Accent colour
 
-input group "=== Warnings ==="
+input group "8. Warnings"
 input bool   SendWarningsByEmail        = false;    // Email warnings (needs email set up in Tools > Options > Email)
-input string WarningEmailSubjectLine    = "TradeRelay Sender warning"; // Subject line for warning emails
+input string WarningEmailSubjectLine    = "TradeRelay Sender warning"; // Warning email subject
 
-input group "=== Advanced ==="
-input bool   AllowMT5NettingAccount     = false;    // Allow the sender to run on a netting account
+input group "9. Advanced"
+input bool   SendOrderComments          = true;     // Send order comments (for receivers that use the sender's comments)
+input bool   AllowMT5NettingAccount     = false;    // Allow sending from a netting account
 
 string   glChannels[];
 string   glSymbolFilter[];
@@ -707,9 +713,14 @@ void BuildSettingsSummary()
    ArrayResize(glSettingLabels, 0);
    ArrayResize(glSettingValues, 0);
 
+   // In the same order as the input groups
    AddSetting(ArraySize(glChannels) == 1 ? "Channel" : "Channels", ListText(glChannels, false, ""));
+
    AddSetting("Sends", (IncludePendingOrders ? "Positions and pending orders" : "Positions only")
                        + (CopyMT5WorkingMarketOrders ? Sep() + "unconfirmed market orders" : ""));
+   AddSetting("Symbols", ListText(glSymbolFilter, glSymbolExclude, "All"));
+   AddSetting("Magic numbers", Trim(IncludeMagicNumbers) == "" ? "All" : Trim(IncludeMagicNumbers));
+   if (ArraySize(glCommentFilter) > 0) AddSetting("Comments", ListText(glCommentFilter, glCommentExclude, "All"));
 
    string newTrades = "";
    if (RequireStopLoss && FixedSLPipsIfNone <= 0) newTrades = "wait for a s/l";
@@ -717,10 +728,6 @@ void BuildSettingsSummary()
    if (WaitForProfitPips > 0) newTrades = Joined(newTrades, "wait for " + Num(WaitForProfitPips, 1) + " pips profit");
    AddSetting("New trades", newTrades == "" ? "Sent straight away" : Capitalised(newTrades));
    AddSetting("Existing trades", AllowExistingOrders ? "Sent when the sender starts" : "Not sent when the sender starts");
-
-   AddSetting("Symbols", ListText(glSymbolFilter, glSymbolExclude, "All"));
-   AddSetting("Magic numbers", Trim(IncludeMagicNumbers) == "" ? "All" : Trim(IncludeMagicNumbers));
-   if (ArraySize(glCommentFilter) > 0) AddSetting("Comments", ListText(glCommentFilter, glCommentExclude, "All"));
 
    string lots = "As traded";
    if (UseFixedLotSize > 0) {
