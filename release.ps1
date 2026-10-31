@@ -10,6 +10,8 @@
 
     The ZIP holds everything needed to install on another PC: the compiled EAs
     and their source, install.ps1, the Install/Uninstall launchers and the README.
+    The desktop app's installer goes alongside it, with the same version. It holds
+    the same compiled EAs, and needs "npm install" to have been run in the app folder.
 
 .PARAMETER Draft
     Creates the release as a draft, to check on GitHub before publishing.
@@ -97,11 +99,36 @@ Write-Host "Packaged $zip"
 Get-ChildItem $stage -Recurse -File | ForEach-Object { Write-Host ('  ' + $_.FullName.Substring($stage.Length + 1)) }
 Write-Host "  SHA-256 $hash"
 
+# The desktop app, built with the EAs just compiled and this release's version
+$appFolder = Join-Path $PSScriptRoot 'app'
+if (-not (Test-Path (Join-Path $appFolder 'node_modules'))) { Fail 'Run "npm install" in the app folder first.' }
+Push-Location $appFolder
+npm run build
+$appBuilt = ($LASTEXITCODE -eq 0)
+if ($appBuilt) {
+    npx electron-builder --win "-c.extraMetadata.version=$version.0"
+    $appBuilt = ($LASTEXITCODE -eq 0)
+}
+Pop-Location
+if (-not $appBuilt) { Fail 'Building the desktop app failed.' }
+
+$appInstaller = Join-Path $appFolder "release\TradeRelay-Setup-$version.0.exe"
+if (-not (Test-Path $appInstaller)) { Fail "The desktop app's installer isn't at $appInstaller" }
+$appHash = (Get-FileHash $appInstaller -Algorithm SHA256).Hash.ToLower()
+Write-Host "Packaged $appInstaller"
+Write-Host "  SHA-256 $appHash"
+
 if ($PackageOnly) { exit 0 }
 
 # Publish
 $notes = @"
-## Install
+## Desktop app
+
+Download **TradeRelay-Setup-$version.0.exe** below and run it. It finds your MT5 terminals, installs the EAs into them, and lets you connect accounts and change settings in one place. Windows may warn that the installer is from an unknown publisher, as it isn't code-signed.
+
+SHA-256 of TradeRelay-Setup-$version.0.exe: ``$appHash``
+
+## Install without the app
 
 1. Download **$name.zip** below and extract it.
 2. Double-click **Install TradeRelay.cmd**. It installs into every MetaTrader 5 terminal on the PC; start each terminal at least once first.
@@ -118,7 +145,7 @@ SHA-256 of ${name}.zip: ``$hash``
 $notesFile = Join-Path $dist "$name-notes.md"
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding $false))
 
-$arguments = @('release', 'create', $tag, $zip, '--title', "TradeRelay $version", '--notes-file', $notesFile, '--target', $commit)
+$arguments = @('release', 'create', $tag, $zip, $appInstaller, '--title', "TradeRelay $version", '--notes-file', $notesFile, '--target', $commit)
 if ($Draft) { $arguments += '--draft' }
 gh @arguments
 if ($LASTEXITCODE -ne 0) { Fail 'Publishing the release failed.' }

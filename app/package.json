@@ -1,0 +1,79 @@
+{
+  "name": "traderelay",
+  "productName": "TradeRelay",
+  "version": "2.20.0",
+  "description": "Connect your MetaTrader 5 accounts and control TradeRelay's settings.",
+  "private": true,
+  "author": "TradeRelay",
+  "main": "build/main/main.js",
+  "scripts": {
+    "postinstall": "node scripts/fetch-electron.mjs",
+    "generate": "node scripts/generate-settings.mjs",
+    "icon": "electron scripts/make-icon.cjs",
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build-main.mjs && vite build",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "npm run build && node tests/e2e.mjs",
+    "simulate": "node tools/simulate-terminals.mjs",
+    "dist": "npm run build && electron-builder --win"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "@xyflow/react": "^12.0.0",
+    "electron": "^45.2.1",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.25.0",
+    "playwright-core": "^1.50.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.0.0"
+  },
+  "build": {
+    "appId": "com.traderelay.app",
+    "productName": "TradeRelay",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "build/**/*",
+      "resources/icon.png",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../TradeRelay",
+        "to": "TradeRelay",
+        "filter": [
+          "*.ex5",
+          "*.mq5",
+          "*.mqh"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "resources/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "TradeRelay-Setup-${version}.${ext}"
+    }
+  }
+}

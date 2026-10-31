@@ -79,6 +79,237 @@ string CleanText(string value)
 
 
 /* *************************************************************************************
+The TradeRelay desktop app
+
+The app and the EAs talk through small files in Common\Files\TradeRelay\app, named
+<login>_<server>.<role>.<kind>, where the role is sender or receiver:
+   .cfg       written by the app: this account's settings, in place of the inputs
+   .status    written by the EA once a second: what it is doing now
+   .settings  written by the EA when its settings change: the settings in force
+
+The .cfg and .settings files are name=value lines between a header and an end record,
+which tell a complete file from a damaged one. Names starting with @ aren't inputs.
+   TRCFG|1|revision
+   Channel=...
+   @LinkedAt=...
+   END|revision
+
+An EA with a blank channel from the app is idle: it doesn't publish, copy or manage
+anything. A receiver's existing copies stay open at their own s/l and t/p, and it takes
+them up again if it is connected to the same channel, as their magic number comes from it.
+************************************************************************************* */
+
+#define TR_APP_PROTOCOL  1
+
+string   glAppKey = "";          // the account the settings in force are for
+string   glAppText = "";         // the app's settings in force, "" = the inputs
+long     glAppRevision = 0;
+long     glAppLinkedAt = 0;      // copy only what the sender offered after this time (GMT, unix)
+string   glAppError = "";
+ulong    glAppChecked = 0;
+ulong    glAppStatusTime = 0;
+bool     glAppSettingsPending = false;
+string   glIdleReason = "";      // why this EA isn't working, "" = it is
+
+
+// <login>_<server>, with anything unsuited to a file name replaced. "" until the account is known.
+string AppAccountKey()
+{
+   long login = AccountInfoInteger(ACCOUNT_LOGIN);
+   string server = AccountInfoString(ACCOUNT_SERVER);
+   if (login <= 0 || server == "") return "";
+
+   int len = StringLen(server);
+   for (int i = 0; i < len; i++) {
+      ushort c = StringGetCharacter(server, i);
+      bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+      if (!ok) StringSetCharacter(server, i, '_');
+   }
+   return IntegerToString(login) + "_" + server;
+}
+
+string AppFile(string key, string role, string kind)
+{
+   return TR_FOLDER + "\\app\\" + key + "." + role + "." + kind;
+}
+
+bool ReadCommonText(string path, string& text)
+{
+   int h = FileOpen(path, FILE_READ | FILE_BIN | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   if (h == INVALID_HANDLE) return false;
+
+   uchar bytes[];
+   int size = (int)FileSize(h);
+   int read = (size > 0) ? (int)FileReadArray(h, bytes, 0, size) : 0;
+   FileClose(h);
+   text = (read > 0) ? CharArrayToString(bytes, 0, read, CP_UTF8) : "";
+   return true;
+}
+
+// Writes to a temporary file and moves it into place, so that a reader never sees it half-written
+bool WriteCommonText(string path, string content)
+{
+   uchar bytes[];
+   int len = StringToCharArray(content, bytes, 0, WHOLE_ARRAY, CP_UTF8);
+   if (len > 0 && bytes[len - 1] == 0) len--;
+
+   string temp = path + ".tmp";
+   int h = FileOpen(temp, FILE_WRITE | FILE_BIN | FILE_COMMON);
+   if (h == INVALID_HANDLE) return false;
+   FileWriteArray(h, bytes, 0, len);
+   FileClose(h);
+
+   return FileMove(temp, FILE_COMMON, path, FILE_COMMON | FILE_REWRITE);
+}
+
+// Back to the start, before the account is known. Until it is, an EA which follows the
+// app doesn't know its settings, so it waits.
+void ResetAppLink(bool useApp)
+{
+   glAppKey = "";
+   glAppText = "";
+   glAppRevision = 0;
+   glAppLinkedAt = 0;
+   glAppError = "";
+   glAppChecked = 0;
+   glAppStatusTime = 0;
+   glAppSettingsPending = false;
+   glIdleReason = useApp ? "Waiting for the account details" : "";
+}
+
+// True if the app's settings for this account have changed, with their text ("" = none).
+// Looks once a second, but straight away if the account has changed. If the file goes
+// away, the settings in force stay until the EA restarts.
+bool AppSettingsChanged(string role, string& text)
+{
+   string key = AppAccountKey();
+   if (key == "") return false;
+   if (key == glAppKey && GetTickCount64() - glAppChecked < 1000) return false;
+   glAppChecked = GetTickCount64();
+
+   string path = AppFile(key, role, "cfg");
+   text = "";
+   if (FileIsExist(path, FILE_COMMON) && !ReadCommonText(path, text)) return false;   // try again next time
+   if (key == glAppKey && (text == "" || text == glAppText)) return false;
+
+   glAppKey = key;
+   glAppText = text;
+   glAppSettingsPending = true;
+   return true;
+}
+
+// For an EA which doesn't follow the app: it still tells the app what it is doing
+void NoteAppAccount()
+{
+   string key = AppAccountKey();
+   if (key == "" || key == glAppKey) return;
+
+   glAppKey = key;
+   glAppSettingsPending = true;
+}
+
+bool SettingToBool(string value)
+{
+   return (value == "true" || value == "1");
+}
+
+// Sets the settings from the text of a .cfg file. False, with the reason in glAppError,
+// if the file is damaged or has a setting this version of the EA doesn't know.
+bool ApplyAppSettings(string text)
+{
+   glAppError = "";
+   glAppRevision = 0;
+   glAppLinkedAt = 0;
+
+   string lines[];
+   int ctLines = StringSplit(text, '\n', lines);
+   long headerRevision = -1, endRevision = -2;
+
+   for (int i = 0; i < ctLines; i++) {
+      string line = lines[i];
+      StringTrimRight(line);
+      if (line == "") continue;
+
+      if (StringFind(line, "TRCFG|") == 0) {
+         string f[];
+         if (StringSplit(line, '|', f) >= 3 && StringToInteger(f[1]) == TR_APP_PROTOCOL) headerRevision = StringToInteger(f[2]);
+         continue;
+      }
+      if (StringFind(line, "END|") == 0) {
+         endRevision = StringToInteger(StringSubstr(line, 4));
+         continue;
+      }
+
+      int eq = StringFind(line, "=");
+      if (eq <= 0) continue;
+      string name = StringSubstr(line, 0, eq);
+      string value = StringSubstr(line, eq + 1);
+
+      if (name == "@LinkedAt") {
+         glAppLinkedAt = StringToInteger(value);
+      } else if (StringGetCharacter(name, 0) != '@' && !SetSetting(name, value)) {
+         glAppError = "the setting " + name + " isn't recognised or its value is out of range; update the EAs from the app";
+         return false;
+      }
+   }
+
+   if (headerRevision < 0 || headerRevision != endRevision) {
+      glAppError = "the settings file is damaged or from a different version";
+      return false;
+   }
+   glAppRevision = headerRevision;
+   return true;
+}
+
+string StatusLine(string name, string value)
+{
+   return name + "=" + CleanText(value) + "\n";
+}
+
+// What the sender's and receiver's .status files have in common
+string AppStatusCommon(string role, bool running, bool useApp, string status, string badge, int level)
+{
+   long tradeMode = AccountInfoInteger(ACCOUNT_TRADE_MODE);
+   bool algoAllowed = TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) && MQLInfoInteger(MQL_TRADE_ALLOWED);
+
+   string text = "TRSTATUS|" + IntegerToString(TR_APP_PROTOCOL) + "\n";
+   text += StatusLine("role", role);
+   text += StatusLine("version", TR_VERSION);
+   text += StatusLine("time", IntegerToString((long)TimeGMT()));
+   text += StatusLine("running", running ? "1" : "0");
+   text += StatusLine("followsApp", useApp ? "1" : "0");
+   text += StatusLine("rev", IntegerToString(glAppRevision));
+   text += StatusLine("configError", glAppError);
+   text += StatusLine("status", status);
+   text += StatusLine("badge", badge);
+   text += StatusLine("level", IntegerToString(level));
+   text += StatusLine("login", IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)));
+   text += StatusLine("server", AccountInfoString(ACCOUNT_SERVER));
+   text += StatusLine("company", AccountInfoString(ACCOUNT_COMPANY));
+   text += StatusLine("name", AccountInfoString(ACCOUNT_NAME));
+   text += StatusLine("tradeMode", tradeMode == ACCOUNT_TRADE_MODE_DEMO ? "demo" : (tradeMode == ACCOUNT_TRADE_MODE_CONTEST ? "contest" : "real"));
+   text += StatusLine("hedging", AccountInfoInteger(ACCOUNT_MARGIN_MODE) == ACCOUNT_MARGIN_MODE_RETAIL_HEDGING ? "1" : "0");
+   text += StatusLine("connected", TerminalInfoInteger(TERMINAL_CONNECTED) ? "1" : "0");
+   text += StatusLine("algoAllowed", algoAllowed ? "1" : "0");
+   text += StatusLine("currency", AccountInfoString(ACCOUNT_CURRENCY));
+   text += StatusLine("balance", DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2));
+   text += StatusLine("equity", DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+   text += StatusLine("dataPath", TerminalInfoString(TERMINAL_DATA_PATH));
+   return text;
+}
+
+// Writes the settings in force for the app, if they have changed since the last time
+void WriteAppSettingsInForce(string role, string settingsText)
+{
+   if (!glAppSettingsPending || glAppKey == "") return;
+
+   string revision = IntegerToString(glAppRevision);
+   string text = "TRSET|" + IntegerToString(TR_APP_PROTOCOL) + "|" + revision + "\n" + settingsText + "END|" + revision + "\n";
+   if (WriteCommonText(AppFile(glAppKey, role, "settings"), text)) glAppSettingsPending = false;
+}
+
+
+/* *************************************************************************************
 Settings lists
 ************************************************************************************* */
 

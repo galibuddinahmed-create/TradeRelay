@@ -45,6 +45,16 @@ if (-not $found -or -not $found.Mql5) {
 }
 Write-Host "Using $($found.Editor)"
 
+# The settings code the EAs include is generated from their inputs. Without Node, the
+# checked-in copy is used, which is fine unless the inputs have changed.
+if (Get-Command node -ErrorAction SilentlyContinue) {
+    node (Join-Path $PSScriptRoot 'app\scripts\generate-settings.mjs')
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Generating the settings code failed.' -ForegroundColor Red
+        exit 1
+    }
+}
+
 $errors = 0
 foreach ($source in $Sources) {
     $path = Join-Path $SourceDir $source

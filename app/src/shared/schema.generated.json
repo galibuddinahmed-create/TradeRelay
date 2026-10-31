@@ -1,0 +1,1134 @@
+{
+  "sender": {
+    "groups": [
+      {
+        "title": "1. Connection",
+        "settings": [
+          {
+            "name": "Channel",
+            "type": "string",
+            "default": "main",
+            "label": "Channel name (separate several with commas to feed several receivers)"
+          },
+          {
+            "name": "TradeWatchFrequencyMS",
+            "type": "int",
+            "default": "250",
+            "label": "How often to publish trade changes, in milliseconds"
+          },
+          {
+            "name": "StartupDelaySeconds",
+            "type": "int",
+            "default": "5",
+            "label": "After connecting, wait this many seconds before publishing (MT5 can briefly show no trades)"
+          }
+        ]
+      },
+      {
+        "title": "2. Which trades to send",
+        "settings": [
+          {
+            "name": "IncludePendingOrders",
+            "type": "bool",
+            "default": "false",
+            "label": "Send pending orders"
+          },
+          {
+            "name": "IncludeSymbols",
+            "type": "string",
+            "default": "",
+            "label": "Only these symbols, comma-separated; start with ! to exclude them instead (blank = all)"
+          },
+          {
+            "name": "IncludeMagicNumbers",
+            "type": "string",
+            "default": "",
+            "label": "Only these magic numbers (0 = manual trades); ranges like 100-799; ! to exclude; or file:name.txt"
+          },
+          {
+            "name": "IncludeOrderComments",
+            "type": "string",
+            "default": "",
+            "label": "Only trades whose comment contains one of these; \"quoted\" = exact; ! to exclude"
+          },
+          {
+            "name": "CopyMT5WorkingMarketOrders",
+            "type": "bool",
+            "default": "false",
+            "label": "Send market orders before the broker confirms them (faster; a rejected order is copied briefly)"
+          }
+        ]
+      },
+      {
+        "title": "3. When to send new trades",
+        "settings": [
+          {
+            "name": "RequireStopLoss",
+            "type": "bool",
+            "default": "true",
+            "label": "Wait until a new trade has a s/l"
+          },
+          {
+            "name": "WaitForSeconds",
+            "type": "int",
+            "default": "0",
+            "label": "Wait until a new trade is this many seconds old (0 = off)"
+          },
+          {
+            "name": "WaitForProfitPips",
+            "type": "double",
+            "default": "0",
+            "label": "Wait until a new trade is this many pips in profit (0 = off)"
+          },
+          {
+            "name": "AllowExistingOrders",
+            "type": "bool",
+            "default": "false",
+            "label": "Also send trades that were already open when the sender started"
+          },
+          {
+            "name": "BroadcastAllOrdersAtMarket",
+            "type": "bool",
+            "default": "false",
+            "label": "Tell receivers to enter at market, however far price has moved"
+          }
+        ]
+      },
+      {
+        "title": "4. Lot size sent",
+        "settings": [
+          {
+            "name": "UseFixedLotSize",
+            "type": "double",
+            "default": "0",
+            "label": "Send this lot size for every trade (0 = the real lot size)"
+          },
+          {
+            "name": "LotSizeMultiplier",
+            "type": "double",
+            "default": "1.0",
+            "label": "Multiply the lot size sent by this"
+          },
+          {
+            "name": "SymbolMultipliers",
+            "type": "string",
+            "default": "",
+            "label": "Multiplier per symbol, e.g. GBPUSD=2,USDCHF=0.5 (instead of the one above)"
+          }
+        ]
+      },
+      {
+        "title": "5. Stop loss and take profit sent",
+        "settings": [
+          {
+            "name": "HideSLandTP",
+            "type": "bool",
+            "default": "false",
+            "label": "Don't send the s/l and t/p"
+          },
+          {
+            "name": "AddPipsToSL",
+            "type": "double",
+            "default": "0",
+            "label": "Move the s/l sent this many pips further from the entry"
+          },
+          {
+            "name": "AddPipsToTP",
+            "type": "double",
+            "default": "0",
+            "label": "Move the t/p sent this many pips further from the entry"
+          },
+          {
+            "name": "FixedSLPipsIfNone",
+            "type": "double",
+            "default": "0",
+            "label": "Send a s/l this many pips from the entry when a trade has none (0 = off)"
+          }
+        ]
+      },
+      {
+        "title": "6. Costs and pip sizes",
+        "settings": [
+          {
+            "name": "DefaultCommissionPerLot",
+            "type": "double",
+            "default": "0.0",
+            "label": "Round-turn commission per lot, for symbols with no closed trades in this account's history"
+          },
+          {
+            "name": "CustomPipSizes",
+            "type": "string",
+            "default": "",
+            "label": "Pip sizes, e.g. XAUUSD=0.1,GER40=1 (default: 10 points on 3/5-digit prices, else 1 point)"
+          }
+        ]
+      },
+      {
+        "title": "7. Dashboard",
+        "settings": [
+          {
+            "name": "ShowDashboard",
+            "type": "bool",
+            "default": "true",
+            "label": "Show the dashboard (click it to collapse)"
+          },
+          {
+            "name": "DashboardCorner",
+            "type": "enum",
+            "default": "0",
+            "label": "Position",
+            "enumType": "ENUM_DASHBOARD_CORNER",
+            "options": [
+              {
+                "value": "0",
+                "label": "Top left"
+              },
+              {
+                "value": "1",
+                "label": "Top right"
+              },
+              {
+                "value": "2",
+                "label": "Bottom left"
+              },
+              {
+                "value": "3",
+                "label": "Bottom right"
+              }
+            ]
+          },
+          {
+            "name": "DashboardScale",
+            "type": "int",
+            "default": "100",
+            "label": "Size in %, e.g. 125 or 150 on high-resolution screens"
+          },
+          {
+            "name": "UserDescription",
+            "type": "string",
+            "default": "",
+            "label": "Description shown on the dashboard"
+          },
+          {
+            "name": "BackgroundColour",
+            "type": "color",
+            "default": "24,28,36",
+            "label": "Background colour"
+          },
+          {
+            "name": "LabelColour",
+            "type": "color",
+            "default": "228,232,238",
+            "label": "Text colour"
+          },
+          {
+            "name": "AccentColour",
+            "type": "color",
+            "default": "72,149,239",
+            "label": "Accent colour"
+          }
+        ]
+      },
+      {
+        "title": "8. Warnings",
+        "settings": [
+          {
+            "name": "SendWarningsByEmail",
+            "type": "bool",
+            "default": "false",
+            "label": "Email warnings (needs email set up in Tools > Options > Email)"
+          },
+          {
+            "name": "WarningEmailSubjectLine",
+            "type": "string",
+            "default": "TradeRelay Sender warning",
+            "label": "Warning email subject"
+          }
+        ]
+      },
+      {
+        "title": "9. Advanced",
+        "settings": [
+          {
+            "name": "SendOrderComments",
+            "type": "bool",
+            "default": "true",
+            "label": "Send order comments (for receivers that use the sender's comments)"
+          },
+          {
+            "name": "AllowMT5NettingAccount",
+            "type": "bool",
+            "default": "false",
+            "label": "Allow sending from a netting account"
+          }
+        ]
+      }
+    ]
+  },
+  "receiver": {
+    "groups": [
+      {
+        "title": "1. Connection",
+        "settings": [
+          {
+            "name": "Channel",
+            "type": "string",
+            "default": "main",
+            "label": "Channel name (the same as on the sender)"
+          },
+          {
+            "name": "MagicNumber",
+            "type": "long",
+            "default": "0",
+            "label": "Magic number for copied trades (0 = automatic, from the channel)"
+          },
+          {
+            "name": "MaxHeartbeatAgeSeconds",
+            "type": "int",
+            "default": "10",
+            "label": "Pause if the sender stops updating for this many seconds"
+          },
+          {
+            "name": "PollIntervalMs",
+            "type": "int",
+            "default": "100",
+            "label": "How often to check the sender, in milliseconds"
+          }
+        ]
+      },
+      {
+        "title": "2. Lot size",
+        "settings": [
+          {
+            "name": "LotSizing",
+            "type": "enum",
+            "default": "1",
+            "label": "Sizing method (uses the setting below marked with its name)",
+            "enumType": "ENUM_LOT_SIZING",
+            "options": [
+              {
+                "value": "0",
+                "label": "Fixed lots"
+              },
+              {
+                "value": "1",
+                "label": "Sender lots x multiplier"
+              },
+              {
+                "value": "2",
+                "label": "Sender lots x account size ratio"
+              },
+              {
+                "value": "3",
+                "label": "Equity per lot"
+              },
+              {
+                "value": "4",
+                "label": "Balance per lot"
+              },
+              {
+                "value": "5",
+                "label": "Cash risk: fixed amount at the s/l"
+              },
+              {
+                "value": "6",
+                "label": "% risk: percent of equity at the s/l"
+              },
+              {
+                "value": "7",
+                "label": "% risk: percent of balance at the s/l"
+              },
+              {
+                "value": "8",
+                "label": "Notional: fixed trade value"
+              }
+            ]
+          },
+          {
+            "name": "FixedLotSize",
+            "type": "double",
+            "default": "0.10",
+            "label": "[Fixed lots] Lots for every trade"
+          },
+          {
+            "name": "LotSizeMultiplier",
+            "type": "double",
+            "default": "1.0",
+            "label": "[Sender lots x multiplier] Multiplier, e.g. 0.5 = half the sender's lots"
+          },
+          {
+            "name": "RiskFactor",
+            "type": "double",
+            "default": "1.0",
+            "label": "[Account size ratio] Factor x (my equity / sender's equity)"
+          },
+          {
+            "name": "CalculateRiskFactorFromBalance",
+            "type": "bool",
+            "default": "false",
+            "label": "[Account size ratio] Compare balances instead of equity"
+          },
+          {
+            "name": "EquityPerLot",
+            "type": "double",
+            "default": "10000",
+            "label": "[Equity per lot] Equity for each 1.00 lot"
+          },
+          {
+            "name": "BalancePerLot",
+            "type": "double",
+            "default": "10000",
+            "label": "[Balance per lot] Balance for each 1.00 lot"
+          },
+          {
+            "name": "CashRiskFixed",
+            "type": "double",
+            "default": "100",
+            "label": "[Cash risk] Amount to lose at the s/l, incl. commission"
+          },
+          {
+            "name": "CashRiskPercent",
+            "type": "double",
+            "default": "0.5",
+            "label": "[% risk] Percent of equity or balance to lose at the s/l, incl. commission"
+          },
+          {
+            "name": "NotionalDepositVolume",
+            "type": "double",
+            "default": "100000",
+            "label": "[Notional] Trade value in account currency"
+          },
+          {
+            "name": "MinLots",
+            "type": "double",
+            "default": "0",
+            "label": "Smallest lots to trade (0 = no minimum; not used with fixed lots)"
+          },
+          {
+            "name": "MaxLots",
+            "type": "double",
+            "default": "0",
+            "label": "Largest lots to trade (0 = no limit; not used with fixed lots)"
+          },
+          {
+            "name": "RoundUpToBrokerMinimum",
+            "type": "bool",
+            "default": "false",
+            "label": "If lots come out below the broker's minimum: true = trade the minimum, false = skip"
+          },
+          {
+            "name": "LotSizingAlwaysRoundDown",
+            "type": "bool",
+            "default": "false",
+            "label": "Round lots down to the broker's step (false = to the nearest step)"
+          },
+          {
+            "name": "CentAccount",
+            "type": "bool",
+            "default": "false",
+            "label": "This is a cent account"
+          },
+          {
+            "name": "CustomLotMultipliers",
+            "type": "string",
+            "default": "",
+            "label": "Extra multiplier per symbol, applied first, e.g. GER40.cash=0.1"
+          }
+        ]
+      },
+      {
+        "title": "3. Stop loss and take profit",
+        "settings": [
+          {
+            "name": "MirrorSLandTPChanges",
+            "type": "bool",
+            "default": "true",
+            "label": "Follow the sender when it moves its s/l or t/p"
+          },
+          {
+            "name": "FixedSLPips",
+            "type": "double",
+            "default": "0",
+            "label": "My own s/l, this many pips from entry, instead of the sender's (0 = off)"
+          },
+          {
+            "name": "FixedTPPips",
+            "type": "double",
+            "default": "0",
+            "label": "My own t/p, this many pips from entry, instead of the sender's (0 = off)"
+          },
+          {
+            "name": "MinSLPips",
+            "type": "double",
+            "default": "0",
+            "label": "S/L at least this many pips from entry (0 = off)"
+          },
+          {
+            "name": "MaxSLPips",
+            "type": "double",
+            "default": "0",
+            "label": "S/L at most this many pips from entry; also used when the sender has none (0 = off)"
+          },
+          {
+            "name": "MaxTPPips",
+            "type": "double",
+            "default": "0",
+            "label": "T/P at most this many pips from entry; also used when the sender has none (0 = off)"
+          },
+          {
+            "name": "TrailingStopPips",
+            "type": "double",
+            "default": "0",
+            "label": "Trailing stop in pips, replacing the sender's s/l (0 = off)"
+          }
+        ]
+      },
+      {
+        "title": "4. Spread and commission adjustments",
+        "settings": [
+          {
+            "name": "SpreadBuffer",
+            "type": "enum",
+            "default": "1",
+            "label": "S/L: move further from entry by",
+            "enumType": "ENUM_SPREAD_BUFFER",
+            "options": [
+              {
+                "value": "0",
+                "label": "Nothing"
+              },
+              {
+                "value": "1",
+                "label": "My spread minus the sender's spread"
+              },
+              {
+                "value": "2",
+                "label": "My full spread"
+              }
+            ]
+          },
+          {
+            "name": "CommissionBuffer",
+            "type": "enum",
+            "default": "1",
+            "label": "S/L: also move further by",
+            "enumType": "ENUM_COMMISSION_BUFFER",
+            "options": [
+              {
+                "value": "0",
+                "label": "Nothing"
+              },
+              {
+                "value": "1",
+                "label": "My full commission"
+              },
+              {
+                "value": "2",
+                "label": "My commission minus the sender's commission"
+              }
+            ]
+          },
+          {
+            "name": "TPSpreadAdjust",
+            "type": "enum",
+            "default": "1",
+            "label": "T/P: move closer to entry by",
+            "enumType": "ENUM_SPREAD_BUFFER",
+            "options": [
+              {
+                "value": "0",
+                "label": "Nothing"
+              },
+              {
+                "value": "1",
+                "label": "My spread minus the sender's spread"
+              },
+              {
+                "value": "2",
+                "label": "My full spread"
+              }
+            ]
+          },
+          {
+            "name": "SpreadAdjustSides",
+            "type": "enum",
+            "default": "0",
+            "label": "Apply the spread adjustments to",
+            "enumType": "ENUM_ADJUST_SIDES",
+            "options": [
+              {
+                "value": "0",
+                "label": "Buys and sells"
+              },
+              {
+                "value": "1",
+                "label": "Sells only (their s/l and t/p trigger on the ask)"
+              }
+            ]
+          },
+          {
+            "name": "BufferOnSenderModify",
+            "type": "bool",
+            "default": "true",
+            "label": "Keep the adjustments when the sender moves its s/l or t/p"
+          },
+          {
+            "name": "DefaultCommissionPerLot",
+            "type": "double",
+            "default": "0.0",
+            "label": "Round-turn commission per lot, for symbols with no closed trades in this account's history"
+          }
+        ]
+      },
+      {
+        "title": "5. Entry and slippage",
+        "settings": [
+          {
+            "name": "TradeAllOrdersAtMarket",
+            "type": "bool",
+            "default": "false",
+            "label": "Always enter at market, whatever the price"
+          },
+          {
+            "name": "AllowSlippagePips",
+            "type": "double",
+            "default": "5.0",
+            "label": "Enter at market if within this many pips of the sender's entry"
+          },
+          {
+            "name": "PlaceLimitOrderIfSlipped",
+            "type": "bool",
+            "default": "true",
+            "label": "If price has moved further: true = limit order at the sender's entry, false = skip"
+          },
+          {
+            "name": "LimitOrderExpirationMinutes",
+            "type": "int",
+            "default": "200",
+            "label": "Cancel that limit order after this many minutes (0 = never)"
+          },
+          {
+            "name": "EntryOffsetPips",
+            "type": "double",
+            "default": "0",
+            "label": "Instead of market: a stop (+) or limit (-) order this many pips from the sender's entry (0 = off)"
+          },
+          {
+            "name": "ImmediateCloseOnSlippagePips",
+            "type": "double",
+            "default": "0",
+            "label": "Close a new trade straight away if it fills this many pips worse than expected (0 = off)"
+          },
+          {
+            "name": "MarketOrderSlippageParameter",
+            "type": "int",
+            "default": "9999",
+            "label": "Most a market order may fill from the quoted price, in points"
+          },
+          {
+            "name": "OrderRetries",
+            "type": "int",
+            "default": "2",
+            "label": "Retries after a requote or timeout"
+          },
+          {
+            "name": "MaxSignalAgeSeconds",
+            "type": "int",
+            "default": "0",
+            "label": "Skip trades the sender offered more than this many seconds ago (0 = any age)"
+          }
+        ]
+      },
+      {
+        "title": "6. Which trades to copy",
+        "settings": [
+          {
+            "name": "IgnoreNewEntrySignals",
+            "type": "bool",
+            "default": "false",
+            "label": "Pause new trades (existing copies are still managed)"
+          },
+          {
+            "name": "CopyPendingOrders",
+            "type": "bool",
+            "default": "true",
+            "label": "Copy pending orders"
+          },
+          {
+            "name": "BuySellOnly",
+            "type": "enum",
+            "default": "0",
+            "label": "Directions to copy",
+            "enumType": "ENUM_BUY_SELL",
+            "options": [
+              {
+                "value": "0",
+                "label": "Buys and sells"
+              },
+              {
+                "value": "1",
+                "label": "Buys only"
+              },
+              {
+                "value": "2",
+                "label": "Sells only"
+              }
+            ]
+          },
+          {
+            "name": "PermittedSymbols",
+            "type": "string",
+            "default": "",
+            "label": "Only these symbols (my names, comma-separated); start with ! to exclude them instead"
+          },
+          {
+            "name": "MinSenderLotSize",
+            "type": "double",
+            "default": "0",
+            "label": "Skip if the sender's lots are below this (0 = off)"
+          },
+          {
+            "name": "MaxSenderLotSize",
+            "type": "double",
+            "default": "0",
+            "label": "Skip if the sender's lots are above this (0 = off)"
+          },
+          {
+            "name": "IgnoreOrdersSmallerThanLots",
+            "type": "double",
+            "default": "0",
+            "label": "Skip if my lots would be below this (0 = off)"
+          },
+          {
+            "name": "IgnoreOrdersLargerThanLots",
+            "type": "double",
+            "default": "0",
+            "label": "Skip if my lots would be above this (0 = off)"
+          },
+          {
+            "name": "MaxSpreadPips",
+            "type": "double",
+            "default": "0",
+            "label": "Skip if my spread is wider than this many pips (0 = off)"
+          },
+          {
+            "name": "CheckForExistingPosition",
+            "type": "enum",
+            "default": "0",
+            "label": "If I already have a trade on the symbol",
+            "enumType": "ENUM_EXISTING_CHECK",
+            "options": [
+              {
+                "value": "0",
+                "label": "Copy anyway"
+              },
+              {
+                "value": "1",
+                "label": "Skip if I have any trade/order on the symbol"
+              },
+              {
+                "value": "2",
+                "label": "Skip if I have one in the same direction"
+              }
+            ]
+          },
+          {
+            "name": "InvertTrades",
+            "type": "bool",
+            "default": "false",
+            "label": "Reverse trades: buys become sells, and s/l and t/p swap"
+          }
+        ]
+      },
+      {
+        "title": "7. Trading hours (broker time; e.g. 7:15-11,14-16; blank = any time)",
+        "settings": [
+          {
+            "name": "IncludeTradingTimes",
+            "type": "string",
+            "default": "",
+            "label": "Every day"
+          },
+          {
+            "name": "Monday_TradingTimes",
+            "type": "string",
+            "default": "00:00-23:59",
+            "label": "Monday"
+          },
+          {
+            "name": "Tuesday_TradingTimes",
+            "type": "string",
+            "default": "00:00-23:59",
+            "label": "Tuesday"
+          },
+          {
+            "name": "Wednesday_TradingTimes",
+            "type": "string",
+            "default": "00:00-23:59",
+            "label": "Wednesday"
+          },
+          {
+            "name": "Thursday_TradingTimes",
+            "type": "string",
+            "default": "00:00-23:59",
+            "label": "Thursday"
+          },
+          {
+            "name": "Friday_TradingTimes",
+            "type": "string",
+            "default": "00:00-23:59",
+            "label": "Friday"
+          },
+          {
+            "name": "Saturday_TradingTimes",
+            "type": "string",
+            "default": "00:00-23:59",
+            "label": "Saturday"
+          },
+          {
+            "name": "Sunday_TradingTimes",
+            "type": "string",
+            "default": "00:00-23:59",
+            "label": "Sunday"
+          }
+        ]
+      },
+      {
+        "title": "8. When the sender closes",
+        "settings": [
+          {
+            "name": "IgnoreAllExitSignals",
+            "type": "bool",
+            "default": "false",
+            "label": "Don't close copies when the sender closes (they close at their own s/l, t/p or by hand)"
+          },
+          {
+            "name": "PreventPartialExits",
+            "type": "bool",
+            "default": "false",
+            "label": "When the sender partly closes: close the whole copy"
+          },
+          {
+            "name": "IgnorePartialExits",
+            "type": "bool",
+            "default": "false",
+            "label": "When the sender partly closes: do nothing until it fully closes"
+          },
+          {
+            "name": "RequireSenderFillWithinMinutes",
+            "type": "int",
+            "default": "0",
+            "label": "Close my filled pending copy if the sender's hasn't filled within N minutes (0 = off)"
+          },
+          {
+            "name": "IgnoreExitSignalsForTicketIds",
+            "type": "string",
+            "default": "",
+            "label": "My tickets to leave alone, comma-separated"
+          }
+        ]
+      },
+      {
+        "title": "9. Account protection",
+        "settings": [
+          {
+            "name": "StopTradingBelowEquity",
+            "type": "double",
+            "default": "0",
+            "label": "Stop and close all copies if equity falls below this (0 = off)"
+          },
+          {
+            "name": "StopTradingAtDrawdownPercent",
+            "type": "double",
+            "default": "0",
+            "label": "Stop and close all copies at this % drawdown, e.g. 5 (0 = off)"
+          },
+          {
+            "name": "CalculateProfitFromOwnOrdersOnly",
+            "type": "bool",
+            "default": "false",
+            "label": "Drawdown counts copied trades only (false = the whole account)"
+          },
+          {
+            "name": "BalanceDateForDrawdown",
+            "type": "datetime",
+            "default": "0",
+            "label": "Measure drawdown from the balance on this date (blank = current balance)"
+          },
+          {
+            "name": "MaxCashRiskPerTrade",
+            "type": "double",
+            "default": "0",
+            "label": "Skip trades that would lose more than this at the s/l, incl. commission (0 = off)"
+          },
+          {
+            "name": "MaxOpenOrders_Total",
+            "type": "int",
+            "default": "0",
+            "label": "Most open trades and orders on the whole account (0 = no limit)"
+          },
+          {
+            "name": "MaxOpenOrders_FromCopier",
+            "type": "int",
+            "default": "0",
+            "label": "Most open copies (0 = no limit)"
+          },
+          {
+            "name": "MaxTradesPerDay_Total",
+            "type": "int",
+            "default": "0",
+            "label": "Most trades a day on the whole account (0 = no limit)"
+          },
+          {
+            "name": "MaxTradesPerDay_FromCopier",
+            "type": "int",
+            "default": "0",
+            "label": "Most copies a day (0 = no limit)"
+          },
+          {
+            "name": "MaxLosingTradesPerDay_Total",
+            "type": "int",
+            "default": "0",
+            "label": "Stop copying after this many losing trades today, whole account (0 = off)"
+          },
+          {
+            "name": "MaxLosingTradesPerDay_FromCopier",
+            "type": "int",
+            "default": "0",
+            "label": "Stop copying after this many losing copies today (0 = off)"
+          }
+        ]
+      },
+      {
+        "title": "10. Symbol names and pip sizes",
+        "settings": [
+          {
+            "name": "CustomSymbolMappings",
+            "type": "string",
+            "default": "",
+            "label": "Sender symbol = my symbol, e.g. EURUSDC=EURUSD,US30C=US30.cash (blank = automatic)"
+          },
+          {
+            "name": "ForexSymbolSuffix",
+            "type": "string",
+            "default": "",
+            "label": "My forex symbol suffix, e.g. .r (blank = automatic, none = no suffix)"
+          },
+          {
+            "name": "CustomPipSizes",
+            "type": "string",
+            "default": "",
+            "label": "Pip sizes, e.g. XAUUSD=0.1,US30.cash=1 (default: 10 points on 3/5-digit prices, else 1 point)"
+          }
+        ]
+      },
+      {
+        "title": "11. Order comments",
+        "settings": [
+          {
+            "name": "UseOriginalOrderComments",
+            "type": "bool",
+            "default": "false",
+            "label": "Use the sender's order comments"
+          },
+          {
+            "name": "UseCustomOrderComment",
+            "type": "string",
+            "default": "",
+            "label": "Use this comment on every copy (overrides the above)"
+          }
+        ]
+      },
+      {
+        "title": "12. Dashboard",
+        "settings": [
+          {
+            "name": "ShowDashboard",
+            "type": "bool",
+            "default": "true",
+            "label": "Show the dashboard (click it to collapse)"
+          },
+          {
+            "name": "DashboardCorner",
+            "type": "enum",
+            "default": "0",
+            "label": "Position",
+            "enumType": "ENUM_DASHBOARD_CORNER",
+            "options": [
+              {
+                "value": "0",
+                "label": "Top left"
+              },
+              {
+                "value": "1",
+                "label": "Top right"
+              },
+              {
+                "value": "2",
+                "label": "Bottom left"
+              },
+              {
+                "value": "3",
+                "label": "Bottom right"
+              }
+            ]
+          },
+          {
+            "name": "DashboardScale",
+            "type": "int",
+            "default": "100",
+            "label": "Size in %, e.g. 125 or 150 on high-resolution screens"
+          },
+          {
+            "name": "UserDescription",
+            "type": "string",
+            "default": "",
+            "label": "Description shown on the dashboard"
+          },
+          {
+            "name": "BackgroundColour",
+            "type": "color",
+            "default": "24,28,36",
+            "label": "Background colour"
+          },
+          {
+            "name": "LabelColour",
+            "type": "color",
+            "default": "228,232,238",
+            "label": "Text colour"
+          },
+          {
+            "name": "AccentColour",
+            "type": "color",
+            "default": "32,201,151",
+            "label": "Accent colour"
+          }
+        ]
+      },
+      {
+        "title": "13. Alerts",
+        "settings": [
+          {
+            "name": "NewOrders_AlertOnScreen",
+            "type": "bool",
+            "default": "false",
+            "label": "Pop-up when a trade is copied"
+          },
+          {
+            "name": "NewOrders_AlertByEmail",
+            "type": "bool",
+            "default": "false",
+            "label": "Email when a trade is copied"
+          },
+          {
+            "name": "ClosedOrders_AlertOnScreen",
+            "type": "bool",
+            "default": "false",
+            "label": "Pop-up when a copy closes"
+          },
+          {
+            "name": "ClosedOrders_AlertByEmail",
+            "type": "bool",
+            "default": "false",
+            "label": "Email when a copy closes"
+          },
+          {
+            "name": "RejectedOrders_AlertOnScreen",
+            "type": "bool",
+            "default": "true",
+            "label": "Pop-up when a trade isn't copied, with the reason"
+          },
+          {
+            "name": "RejectedOrders_AlertByEmail",
+            "type": "bool",
+            "default": "false",
+            "label": "Email when a trade isn't copied"
+          },
+          {
+            "name": "Problems_AlertByEmail",
+            "type": "bool",
+            "default": "false",
+            "label": "Email other problems (they always show in the Experts log)"
+          },
+          {
+            "name": "AlertIfHeartbeatMissingSeconds",
+            "type": "int",
+            "default": "0",
+            "label": "Alert if the sender hasn't updated for this many seconds (0 = off)"
+          },
+          {
+            "name": "NoHeartbeat_AlertOnScreen",
+            "type": "bool",
+            "default": "true",
+            "label": "Missing sender: pop-up"
+          },
+          {
+            "name": "NoHeartbeat_AlertByEmail",
+            "type": "bool",
+            "default": "false",
+            "label": "Missing sender: email"
+          }
+        ]
+      },
+      {
+        "title": "14. Alert text ({TICKET} {SYMBOL} {LOTS} {BUYSELL} {OPENPRICE} {SL} {TP} {PNL} {CURR} {ACC}...)",
+        "settings": [
+          {
+            "name": "OrderOpen_ScreenAlertText",
+            "type": "string",
+            "default": "New order opened: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}",
+            "label": "Copied: pop-up text"
+          },
+          {
+            "name": "OrderOpen_EmailSubjectLine",
+            "type": "string",
+            "default": "New order opened on a/c {ACC}: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}",
+            "label": "Copied: email subject"
+          },
+          {
+            "name": "OrderOpen_EmailBody",
+            "type": "string",
+            "default": "New order opened on a/c {ACC}: ticket #{TICKET} {BUYSELL} {LOTS} lots {SYMBOL} @ {OPENPRICE}. Stop-loss at {SL} and take-profit at {TP}.",
+            "label": "Copied: email text"
+          },
+          {
+            "name": "OrderClose_ScreenAlertText",
+            "type": "string",
+            "default": "Order {CLOSEORDELETE}: ticket #{TICKET} closed at p/l of {CURR} {PNL}",
+            "label": "Closed: pop-up text"
+          },
+          {
+            "name": "OrderClose_EmailSubjectLine",
+            "type": "string",
+            "default": "Order {CLOSEORDELETE}: ticket #{TICKET} closed at p/l of {CURR} {PNL}",
+            "label": "Closed: email subject"
+          },
+          {
+            "name": "OrderClose_EmailBody",
+            "type": "string",
+            "default": "Ticket #{TICKET}: {BUYSELL} {LOTS} lots {SYMBOL}. Opened on {OPENTIME} @ {OPENPRICE}, closed on {CLOSETIME} @ {CLOSEPRICE}.",
+            "label": "Closed: email text"
+          },
+          {
+            "name": "NoHeartbeat_ScreenAlertText",
+            "type": "string",
+            "default": "No heartbeat for TradeRelay receiver on account {ACC}",
+            "label": "Missing sender: pop-up text"
+          },
+          {
+            "name": "NoHeartbeat_EmailSubjectLine",
+            "type": "string",
+            "default": "No heartbeat for TradeRelay receiver on account {ACC}",
+            "label": "Missing sender: email subject"
+          },
+          {
+            "name": "NoHeartbeat_EmailBody",
+            "type": "string",
+            "default": "No heartbeat for TradeRelay receiver on account {ACC}",
+            "label": "Missing sender: email text"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -6,6 +6,32 @@ Its settings follow the FX Blue Personal Trade Copier, under the same names, so 
 
 > Test on a demo account before using it on a live or funded account. Copying involves real orders on real money; you are responsible for how you configure and use it.
 
+## Desktop app
+
+The TradeRelay app shows your MT5 accounts on one screen. Drag from one account to another to copy its trades, and change every setting from a side panel instead of each EA's inputs. It is optional: the EAs still work on their own, from their inputs.
+
+1. Download **`TradeRelay-Setup-X.XX.0.exe`** from the latest release under [Releases](../../releases) and run it. Windows may warn that it comes from an unknown publisher, as it isn't code-signed.
+2. It finds every MT5 terminal on the PC, and the account each last logged in to. Click **Install EAs in N terminals** at the top to install or update the EAs.
+3. Drag from an account's **right dot** (sends trades) to another account's **left dot** (receives them). The app asks first, saying what will happen, and whether to also copy trades already open. By default only new ones are copied.
+4. Click an account to see what it needs. Each one needs its EA attached once: in the terminal, drag **TradeRelay Sender** or **TradeRelay Receiver** from the Navigator onto any chart, with Algo Trading on for a receiver. From then on the EA takes its settings from the app, so you never have to open its inputs again. An account that is both a receiver and a sender needs both EAs, on separate charts.
+
+A sender can feed any number of receivers, and a receiver can pass trades on as a sender in turn, but a receiver copies from one sender at a time, and the app won't let you make a loop.
+
+- **Colours.** A green line with moving dots is copying. Amber is paused or waiting, red is blocked, and a grey dashed line means the receiver's EA isn't running. Each line is labelled with its lot sizing.
+- **Settings.** The panel has every input of both EAs under the same names and groups, and shows only the values for the chosen lot sizing method. Click **Apply** and the EA takes the change up within a couple of seconds, without restarting. If a change would affect open trades, e.g. **InvertTrades** or the sender's filters, the app says how before applying it.
+- **Copy from.** Copies all of another account's settings for the same role into the panel, for you to review and apply, apart from its channel, magic number and description.
+- **Pause.** **Pause all**, or **Pause new trades** on one receiver, stops new trades being copied. Existing copies are still managed. A trade opened while paused stays uncopied, as with `IgnoreNewEntrySignals`.
+- **Disconnecting** a receiver leaves its open copies at their own s/l and t/p, with nothing managing them, including trailing stops and account protection. Connecting the same sender again takes them back up.
+
+### How the app and the EAs talk
+
+The app never touches a terminal directly. It writes each account's settings to a small file in `Common\Files\TradeRelay\app`, which the EA checks once a second, and the EA reports what it's doing in a file beside it. Nothing leaves the PC.
+
+- A connection is just a receiver using one of a sender's channels, so a setup you made by hand shows up as a connection already.
+- An EA with no settings from the app keeps using its inputs, and the app shows those. The first time you change it in the app, its current settings move across as they are, keeping its channel so that it goes on managing its copies.
+- Settings go by account, not terminal. A terminal logged in to a different account shows as a different account, so a connection never starts copying to the wrong one.
+- To keep an EA out of the app's hands, turn off its `UseAppSettings` input. The app then shows it, but won't change it.
+
 ## Install
 
 1. Download **`TradeRelay-vX.XX.zip`** from the latest release under [Releases](../../releases) and extract it. (The repository's own **Download ZIP** has only the source, not the compiled EAs.)
@@ -77,7 +103,7 @@ Both EAs' inputs are in numbered groups, in the order you'd normally set them. I
 
 | Group | What it covers | Settings |
 |---|---|---|
-| 1. Connection | Channel and timing | `Channel` (comma-separated for several receivers), `TradeWatchFrequencyMS`, `StartupDelaySeconds` |
+| 1. Connection | Channel and timing | `Channel` (comma-separated for several receivers), `UseAppSettings`, `TradeWatchFrequencyMS`, `StartupDelaySeconds` |
 | 2. Which trades to send | Pending orders; symbol, magic number and comment filters | `IncludePendingOrders`, `IncludeSymbols`, `IncludeMagicNumbers` (ranges, `!` to exclude, `file:name.txt`), `IncludeOrderComments`, `CopyMT5WorkingMarketOrders` |
 | 3. When to send new trades | Waiting for a s/l, a delay or a profit; trades open before the sender started | `RequireStopLoss`, `WaitForSeconds`, `WaitForProfitPips`, `AllowExistingOrders`, `BroadcastAllOrdersAtMarket` |
 | 4. Lot size sent | Changing the size receivers see | `UseFixedLotSize`, `LotSizeMultiplier`, `SymbolMultipliers` |
@@ -91,7 +117,7 @@ Both EAs' inputs are in numbered groups, in the order you'd normally set them. I
 
 | Group | What it covers | Settings |
 |---|---|---|
-| 1. Connection | Channel, magic number, when to pause | `Channel`, `MagicNumber` (0 = automatic from the channel), `MaxHeartbeatAgeSeconds`, `PollIntervalMs` |
+| 1. Connection | Channel, magic number, when to pause | `Channel`, `UseAppSettings`, `MagicNumber` (0 = automatic from the channel), `MaxHeartbeatAgeSeconds`, `PollIntervalMs` |
 | 2. Lot size | One sizing method and its value, then limits. Each value's description starts with the method it belongs to, e.g. **[% risk]**. | `LotSizing`, `FixedLotSize`, `LotSizeMultiplier`, `RiskFactor`, `CalculateRiskFactorFromBalance`, `EquityPerLot`, `BalancePerLot`, `CashRiskFixed`, `CashRiskPercent`, `NotionalDepositVolume`, `MinLots`, `MaxLots`, `RoundUpToBrokerMinimum`, `LotSizingAlwaysRoundDown`, `CentAccount`, `CustomLotMultipliers` |
 | 3. Stop loss and take profit | The sender's levels or your own, limits, trailing | `MirrorSLandTPChanges`, `FixedSLPips`, `FixedTPPips`, `MinSLPips`, `MaxSLPips`, `MaxTPPips`, `TrailingStopPips` |
 | 4. Spread and commission adjustments | See above | `SpreadBuffer`, `CommissionBuffer`, `TPSpreadAdjust`, `SpreadAdjustSides`, `BufferOnSenderModify`, `DefaultCommissionPerLot` |
@@ -126,7 +152,25 @@ The repository holds the source; the compiled `.ex5` files ship in releases. To 
 .\install.ps1
 ```
 
-`build.ps1` compiles with MetaEditor from an MT5 terminal on the PC.
+`build.ps1` compiles with MetaEditor from an MT5 terminal on the PC. The EAs' settings code in `TradeRelaySenderSettings.mqh` and `TradeRelayReceiverSettings.mqh` is generated from their inputs, as is the app's list of settings, so to add a setting, add the input and run `build.ps1`.
+
+To run the app from source, with Node.js installed:
+
+```powershell
+cd app
+npm install
+npm run dev
+```
+
+To try it without real terminals, the simulator pretends to be five of them in a folder of its own, and places no trades:
+
+```powershell
+cd app
+node tools/simulate-terminals.mjs "$env:TEMP\traderelay-sim"
+$env:TRADERELAY_SANDBOX = "$env:TEMP\traderelay-sim"; npm run dev
+```
+
+`npm test` runs the unit tests, `npm run e2e` drives the real app against the simulator with real mouse input, and `npm run dist` builds the installer in `app\release`, with the compiled EAs inside.
 
 To publish a release, raise `#property version` in both EAs and `TR_VERSION` in `TradeRelayCommon.mqh` (all three must match), commit and push, then run:
 
@@ -134,13 +178,15 @@ To publish a release, raise `#property version` in both EAs and `TR_VERSION` in 
 .\release.ps1
 ```
 
-It builds the EAs, packages `dist\TradeRelay-v<version>.zip` with the installer, and publishes it as GitHub release `v<version>` from the pushed commit. `-Draft` creates a draft release to check first; `-PackageOnly` only builds the ZIP.
+It builds the EAs, packages `dist\TradeRelay-v<version>.zip` with the installer, builds the desktop app, and publishes both as GitHub release `v<version>` from the pushed commit. `-Draft` creates a draft release to check first; `-PackageOnly` only builds them.
 
 | File | Contents |
 |---|---|
 | `TradeRelay/TradeRelay Sender.mq5` | Sender EA |
 | `TradeRelay/TradeRelay Receiver.mq5` | Receiver EA |
-| `TradeRelay/TradeRelayCommon.mqh` | Shared code: snapshot format, commission detection, settings lists, chart panel |
+| `TradeRelay/TradeRelayCommon.mqh` | Shared code: snapshot format, the files shared with the app, commission detection, settings lists, chart panel |
+| `TradeRelay/TradeRelay*Settings.mqh` | Generated: the settings the app can change while an EA runs |
+| `app/` | Desktop app: Electron, React, and the settings list generated from the EAs |
 | `install.ps1`, `*.cmd` | Installer and uninstaller |
 | `build.ps1` | Build script |
 | `release.ps1` | Packages and publishes a release |
