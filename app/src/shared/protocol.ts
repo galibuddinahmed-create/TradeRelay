@@ -1,6 +1,7 @@
-// The files the app and the EAs share. The EA's side is in TradeRelayCommon.mqh.
+// The files the app and the EAs share. The EA's side is in TradeRelayCommon.mqh, and the
+// cTrader cBot's in cTrader\Core.
 
-import type { CopyTrade, EaStatus, Role, SenderTrade, SettingValues } from './types';
+import type { CopyTrade, EaStatus, Platform, Role, SenderTrade, SettingValues } from './types';
 
 export const APP_PROTOCOL = 1;
 
@@ -10,6 +11,11 @@ export const ONLINE_SECONDS = 6;
 // <login>_<server>, as in AppAccountKey() in the EAs
 export function accountKey(login: string, server: string): string {
   return `${login}_${server.replace(/[^A-Za-z0-9_-]/g, '_')}`;
+}
+
+// The cTrader cBot names its account's server cTrader-<broker>, so the key says which platform it is
+export function platformOfKey(key: string): Platform {
+  return /^[^_]+_cTrader-/.test(key) ? 'ctrader' : 'mt5';
 }
 
 export function appFileName(key: string, role: Role, kind: 'cfg' | 'status' | 'settings'): string {
@@ -107,6 +113,7 @@ export function parseStatus(text: string): EaStatus | null {
   const tradeMode = text_('tradeMode');
   return {
     role,
+    platform: text_('platform') === 'ctrader' ? 'ctrader' : 'mt5',
     version: text_('version'),
     time: number('time'),
     running: flag('running'),

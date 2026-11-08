@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  MANAGED_BY_CANVAS, NOT_COPIED_BETWEEN_ACCOUNTS, isSettingShown, normaliseValues, riskyChangeNotes, sameValue, schema, settingLabel, settingsOf, validateSetting,
+  MANAGED_BY_CANVAS, NOT_COPIED_BETWEEN_ACCOUNTS, groupsOf, isSettingShown, normaliseValues, riskyChangeNotes, sameValue, settingLabel, validateSetting,
 } from '../shared/settings';
 import type { Account, Role, SettingValues } from '../shared/types';
 import { SettingField } from './SettingField';
@@ -26,20 +26,22 @@ const SYNC_TEXT: Record<string, { level: string; text: string }> = {
 export function SettingsPanel({ account, role, accounts, onApply }: Props) {
   const state = account[role];
   const saved = state.values;
+  const platform = account.platform;
+  const groups = useMemo(() => groupsOf(role, platform), [role, platform]);
   const [draft, setDraft] = useState<SettingValues>({});
   const [search, setSearch] = useState('');
   const [applying, setApplying] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set([schema[role].groups[role === 'receiver' ? 1 : 0].title]));
+  const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set([groups[role === 'receiver' ? 1 : 0].title]));
 
   // A different account or role starts afresh
   useEffect(() => {
     setDraft({});
     setSearch('');
-    setOpenGroups(new Set([schema[role].groups[role === 'receiver' ? 1 : 0].title]));
+    setOpenGroups(new Set([groups[role === 'receiver' ? 1 : 0].title]));
   }, [account.key, role]);
 
   const values = useMemo(() => ({ ...saved, ...draft }), [saved, draft]);
-  const settings = useMemo(() => settingsOf(role), [role]);
+  const settings = useMemo(() => groups.flatMap((group) => group.settings), [groups]);
 
   const onChange = useCallback((name: string, value: string) => {
     setDraft((current) => ({ ...current, [name]: value }));
@@ -63,7 +65,9 @@ export function SettingsPanel({ account, role, accounts, onApply }: Props) {
   const query = search.trim().toLowerCase();
   const readOnly = state.sync === 'inputs';
   const others = accounts.filter((other) => other.key !== account.key && (other[role].fromApp || other[role].online));
-  const sync = SYNC_TEXT[state.sync];
+  const sync = platform === 'ctrader'
+    ? { ...SYNC_TEXT[state.sync], text: SYNC_TEXT[state.sync].text.replace(/\bEA\b/g, 'cBot').replace('on the chart', 'in cTrader').replace('chart inputs', 'parameters in cTrader') }
+    : SYNC_TEXT[state.sync];
   const hasErrors = Object.keys(errors).length > 0;
 
   const copyFrom = (key: string) => {
@@ -73,7 +77,7 @@ export function SettingsPanel({ account, role, accounts, onApply }: Props) {
     for (const setting of settings) {
       if (!NOT_COPIED_BETWEEN_ACCOUNTS.has(setting.name)) copied[setting.name] = source[role].values[setting.name] ?? setting.default;
     }
-    setDraft(normaliseValues(role, copied));
+    setDraft(normaliseValues(role, copied, platform));
   };
 
   const toggleGroup = (title: string) => {
@@ -107,7 +111,7 @@ export function SettingsPanel({ account, role, accounts, onApply }: Props) {
       <div className={`sync-line sync-${sync.level}`}><i />{sync.text}</div>
 
       <div className="settings-groups">
-        {schema[role].groups.map((group) => {
+        {groups.map((group) => {
           const visible = group.settings.filter((setting) => {
             if (MANAGED_BY_CANVAS.has(setting.name)) return false;
             if (query) {
@@ -120,7 +124,9 @@ export function SettingsPanel({ account, role, accounts, onApply }: Props) {
           const open = !!query || openGroups.has(group.title);
           const editedCount = visible.filter((setting) => changed.includes(setting)).length;
           const title = group.title.replace(/\s*\(.*\)$/, '');
-          const note = group.title.match(/\((.*)\)$/)?.[1];
+          // cTrader has no server time, so its receiver goes by the time cTrader shows
+          let note = group.title.match(/\((.*)\)$/)?.[1];
+          if (note && platform === 'ctrader') note = note.replace('broker time', 'the time shown in cTrader');
 
           return (
             <section key={group.title} className={`group ${open ? 'is-open' : ''}`}>

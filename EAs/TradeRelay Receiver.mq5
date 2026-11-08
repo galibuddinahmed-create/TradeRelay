@@ -15,7 +15,7 @@ UseCustomOrderComment, by a record kept in the terminal's global variables).
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.30"
+#property version     "2.40"
 #property description "Copies trades from a TradeRelay Sender on the same computer."
 
 #include <Trade\Trade.mqh>

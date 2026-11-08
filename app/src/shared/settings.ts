@@ -3,20 +3,28 @@
 // while trades are open.
 
 import schemaJson from './schema.generated.json';
-import type { Role, Schema, Setting, SettingValues } from './types';
+import type { Platform, Role, Schema, Setting, SettingGroup, SettingValues } from './types';
 
 export const schema = schemaJson as Schema;
 
-export function settingsOf(role: Role): Setting[] {
-  return schema[role].groups.flatMap((group) => group.settings);
+// The groups a role has on a platform: the cTrader receiver has every setting the MT5
+// receiver has, and a few of its own that the MT5 EAs wouldn't recognise
+export function groupsOf(role: Role, platform: Platform = 'mt5'): SettingGroup[] {
+  return schema[role].groups
+    .map((group) => ({ ...group, settings: group.settings.filter((setting) => !setting.platform || setting.platform === platform) }))
+    .filter((group) => group.settings.length > 0);
 }
 
-export function defaultsOf(role: Role): SettingValues {
-  return Object.fromEntries(settingsOf(role).map((setting) => [setting.name, setting.default]));
+export function settingsOf(role: Role, platform: Platform = 'mt5'): Setting[] {
+  return groupsOf(role, platform).flatMap((group) => group.settings);
+}
+
+export function defaultsOf(role: Role, platform: Platform = 'mt5'): SettingValues {
+  return Object.fromEntries(settingsOf(role, platform).map((setting) => [setting.name, setting.default]));
 }
 
 export function findSetting(role: Role, name: string): Setting | undefined {
-  return settingsOf(role).find((setting) => setting.name === name);
+  return schema[role].groups.flatMap((group) => group.settings).find((setting) => setting.name === name);
 }
 
 // Settings the app sets itself from the canvas, not from the settings panel
@@ -95,9 +103,9 @@ export function validateSetting(setting: Setting, value: string): string | null 
   }
 }
 
-export function validateAll(role: Role, values: SettingValues): Record<string, string> {
+export function validateAll(role: Role, values: SettingValues, platform: Platform = 'mt5'): Record<string, string> {
   const errors: Record<string, string> = {};
-  for (const setting of settingsOf(role)) {
+  for (const setting of settingsOf(role, platform)) {
     if (MANAGED_BY_CANVAS.has(setting.name)) continue;
     const error = validateSetting(setting, values[setting.name] ?? setting.default);
     if (error) errors[setting.name] = error;
@@ -111,10 +119,11 @@ export function sameValue(setting: Setting, a: string, b: string): boolean {
   return a === b;
 }
 
-// The tidy form of what the EA reports, e.g. 0.1 rather than 0.10000000
-export function normaliseValues(role: Role, values: SettingValues): SettingValues {
-  const result = defaultsOf(role);
-  for (const setting of settingsOf(role)) {
+// The tidy form of what the EA reports, e.g. 0.1 rather than 0.10000000. Only the settings
+// the platform has, so an MT5 EA is never sent one it doesn't know.
+export function normaliseValues(role: Role, values: SettingValues, platform: Platform = 'mt5'): SettingValues {
+  const result = defaultsOf(role, platform);
+  for (const setting of settingsOf(role, platform)) {
     const value = values[setting.name];
     if (value === undefined) continue;
     result[setting.name] = setting.type === 'double' && Number.isFinite(Number(value)) ? String(Number(value)) : value;

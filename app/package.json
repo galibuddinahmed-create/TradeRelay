@@ -1,7 +1,7 @@
 {
   "name": "traderelay",
   "productName": "TradeRelay",
-  "version": "2.30.0",
+  "version": "2.40.0",
   "description": "Connect your MetaTrader 5 accounts and control TradeRelay's settings.",
   "private": true,
   "author": "TradeRelay",
@@ -54,7 +54,8 @@
         "filter": [
           "*.ex5",
           "*.mq5",
-          "*.mqh"
+          "*.mqh",
+          "*.algo"
         ]
       }
     ],

@@ -31,6 +31,16 @@ export function eaName(role: Role): string {
   return role === 'sender' ? 'TradeRelay Sender' : 'TradeRelay Receiver';
 }
 
+// What runs the account's role: an EA in MT5, or a cBot in cTrader
+export function agentName(account: Account): string {
+  return account.platform === 'ctrader' ? 'cBot' : 'EA';
+}
+
+// The second line under an account's name
+export function accountPlace(account: Account): string {
+  return account.platform === 'ctrader' ? 'cTrader' : account.server;
+}
+
 export function displayName(account: Account): string {
   return account.nickname || account.broker;
 }
@@ -52,6 +62,7 @@ export function roleSummary(account: Account, role: Role): RoleSummary {
     return { level: levelOfStatus(state.status), badge: state.status.badge, detail: state.status.status };
   }
 
+  if (account.platform === 'ctrader') return { level: 'warn', badge: 'cBot not running', detail: "TradeRelay Receiver isn't running in cTrader for this account." };
   if (!account.terminal) return { level: 'error', badge: 'No terminal', detail: "No terminal on this PC is logged in to this account." };
   if (!account.terminal.running) return { level: 'warn', badge: 'Terminal closed', detail: `${account.terminal.name} isn't running.` };
   return { level: 'warn', badge: 'EA not attached', detail: `${eaName(role)} isn't on a chart in ${account.terminal.name}.` };

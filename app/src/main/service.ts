@@ -3,29 +3,39 @@
 //
 // It only ever writes to Common\Files\TradeRelay\app, never the channel files that
 // receivers copy from. Installing the EAs and opening a terminal happen only on request.
+//
+// cTrader accounts have no terminal the app can find: they appear once the TradeRelay
+// Receiver cBot runs in cTrader and writes its status beside the EAs'.
 
 import { spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   ONLINE_SECONDS, accountKey, appFileName, defaultChannel, formatConfig, isValidChannel, parseAppFileName,
-  parseChannels, parseConfig, parseSnapshotTrades, parseStatus, type ConfigFile,
+  parseChannels, parseConfig, parseSnapshotTrades, parseStatus, platformOfKey, type ConfigFile,
 } from '../shared/protocol';
 import { MANAGED_BY_CANVAS, defaultsOf, normaliseValues, validateAll } from '../shared/settings';
 import { connectionProblem, deriveLinks } from '../shared/topology';
-import type { Account, ActionResult, AppState, ConnectRequest, EaStatus, Role, RoleState, SettingValues, Terminal } from '../shared/types';
+import type { Account, ActionResult, AppState, ConnectRequest, EaStatus, Platform, Role, RoleState, SettingValues, Terminal } from '../shared/types';
 import { hashBundledEAs, scanTerminals } from './terminals';
 
 export interface ServiceOptions {
   terminalRoot: string;          // MetaQuotes\Terminal
   storePath: string;             // the app's own settings: layout and nicknames
-  bundledFolder: string;         // the EAs this app ships with
+  bundledFolder: string;         // the EAs and the cTrader cBot this app ships with
   programFiles: string[];
   listRunningExes: () => Promise<string[]>;
   listRegisteredFolders: () => Promise<string[]>;
+  openPath?: (path: string) => Promise<string>;   // opens a file with its program: "" if it did, else why not
   sandbox: boolean;
   now?: () => number;            // seconds, GMT
 }
+
+export const CTRADER_BOT_FILE = 'TradeRelay Receiver.algo';
+
+// How long a cTrader account the app isn't managing stays on the canvas after its cBot last
+// ran. There's no terminal to say whether the account is still in use.
+const CTRADER_KEPT_SECONDS = 30 * 86400;
 
 interface Store {
   positions: Record<string, { x: number; y: number }>;
@@ -81,6 +91,7 @@ export class Service {
   private registeredFolders: string[] = [];
   private bundledHashes: Record<string, string> | null = null;
   private bundledVersion = '';
+  private bundledCtraderBot = false;
   private lastScan = 0;
   private lastProcesses = 0;
   private scanError = '';
@@ -88,7 +99,7 @@ export class Service {
 
   constructor(private readonly options: ServiceOptions) {
     this.state = {
-      accounts: [], links: [], bundledVersion: '', sharedFolder: this.appFolder, sharedFolderOk: false,
+      accounts: [], links: [], bundledVersion: '', bundledCtraderBot: false, sharedFolder: this.appFolder, sharedFolderOk: false,
       sandbox: options.sandbox, scanError: '',
     };
   }
@@ -118,6 +129,7 @@ export class Service {
     this.bundledHashes = await hashBundledEAs(this.options.bundledFolder);
     const common = await readText(join(this.options.bundledFolder, 'TradeRelayCommon.mqh'));
     this.bundledVersion = common?.match(/#define\s+TR_VERSION\s+"([^"]+)"/)?.[1] ?? '';
+    this.bundledCtraderBot = await fs.stat(join(this.options.bundledFolder, CTRADER_BOT_FILE)).then((stat) => stat.isFile(), () => false);
     this.registeredFolders = await this.options.listRegisteredFolders();
     await this.refresh(true);
   }
@@ -214,12 +226,15 @@ export class Service {
 
     const accounts: Account[] = [];
     for (const key of keys) {
-      const sender = await this.buildRole(key, 'sender', statuses, configs, inForce, isOnline);
-      const receiver = await this.buildRole(key, 'receiver', statuses, configs, inForce, isOnline);
+      const platform = platformOfKey(key);
+      const sender = await this.buildRole(key, 'sender', platform, statuses, configs, inForce, isOnline);
+      const receiver = await this.buildRole(key, 'receiver', platform, statuses, configs, inForce, isOnline);
       const terminal = terminalOfKey.get(key);
 
-      // Files left over from an account no terminal is using, and which the app isn't managing
-      if (!terminal && !sender.fromApp && !receiver.fromApp && !sender.online && !receiver.online) continue;
+      // Files left over from an account no terminal is using, and which the app isn't managing.
+      // A cTrader account has no terminal, so it stays a while after its cBot last ran.
+      const recentCtrader = platform === 'ctrader' && !!receiver.status && this.now - receiver.status.time <= CTRADER_KEPT_SECONDS;
+      if (!terminal && !recentCtrader && !sender.fromApp && !receiver.fromApp && !sender.online && !receiver.online) continue;
 
       const status = (sender.online ? sender.status : undefined) ?? (receiver.online ? receiver.status : undefined) ?? sender.status ?? receiver.status;
       const separator = key.indexOf('_');
@@ -228,9 +243,10 @@ export class Service {
 
       accounts.push({
         key,
+        platform,
         login,
         server,
-        broker: terminal ? brokerFromTerminalName(terminal.name) : status?.company || server,
+        broker: terminal ? brokerFromTerminalName(terminal.name) : status?.company || server.replace(/^cTrader-/, ''),
         holder: status?.name ?? '',
         nickname: this.store.nicknames[key] ?? '',
         tradeMode: status?.tradeMode || guessTradeMode(server),
@@ -249,6 +265,7 @@ export class Service {
       accounts,
       links: deriveLinks(accounts),
       bundledVersion: this.bundledVersion,
+      bundledCtraderBot: this.bundledCtraderBot,
       sharedFolder: this.appFolder,
       sharedFolderOk,
       sandbox: this.options.sandbox,
@@ -259,6 +276,7 @@ export class Service {
   private async buildRole(
     key: string,
     role: Role,
+    platform: Platform,
     statuses: Map<string, EaStatus>,
     configs: Map<string, ConfigFile>,
     inForce: Map<string, ConfigFile>,
@@ -271,7 +289,7 @@ export class Service {
     const config = ignoresApp ? undefined : configs.get(id);
     const reported = inForce.get(id);
 
-    const values = normaliseValues(role, config?.values ?? reported?.values ?? defaultsOf(role));
+    const values = normaliseValues(role, config?.values ?? reported?.values ?? defaultsOf(role, platform), platform);
     const known = !!config || online;
     const channels = !known ? [] : role === 'sender' ? parseChannels(values.Channel) : values.Channel ? [values.Channel] : [];
 
@@ -382,10 +400,10 @@ export class Service {
     const state = account[role];
     if (state.sync === 'inputs') return { ok: false, error: "This EA has UseAppSettings turned off, so the app can't change it." };
 
-    const merged = normaliseValues(role, { ...state.values, ...values });
+    const merged = normaliseValues(role, { ...state.values, ...values }, account.platform);
     for (const name of MANAGED_BY_CANVAS) merged[name] = state.values[name];
 
-    const errors = Object.entries(validateAll(role, merged));
+    const errors = Object.entries(validateAll(role, merged, account.platform));
     if (errors.length) return { ok: false, error: `${errors[0][0]}: ${errors[0][1]}` };
 
     try {
@@ -461,6 +479,15 @@ export class Service {
 
     await this.refresh(true);
     return failures.length ? { ok: false, error: failures.join('\n') } : { ok: true };
+  }
+
+  // Opens the cBot's .algo file, which cTrader installs when it opens it
+  async installCtraderBot(): Promise<ActionResult> {
+    if (!this.bundledCtraderBot) return { ok: false, error: 'This copy of the app has no cTrader cBot. Run scripts\\build.ps1 first.' };
+    if (this.options.sandbox || !this.options.openPath) return { ok: false, error: 'cTrader is simulated here, so there is nothing to install it in.' };
+
+    const error = await this.options.openPath(join(this.options.bundledFolder, CTRADER_BOT_FILE));
+    return error ? { ok: false, error: `Couldn't open the cBot: ${error}. Is cTrader installed?` } : { ok: true };
   }
 
   async openTerminal(terminalId: string): Promise<ActionResult> {

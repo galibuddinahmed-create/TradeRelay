@@ -4,7 +4,7 @@ import type { riskyChangeNotes } from '../shared/settings';
 import type { Account, AppState, Role, SettingValues } from '../shared/types';
 import { Canvas } from './Canvas';
 import { Inspector } from './Inspector';
-import { ConnectDialog, DisconnectDialog, InstallDialog, RiskyChangeDialog } from './dialogs';
+import { ConnectDialog, CtraderDialog, DisconnectDialog, InstallDialog, RiskyChangeDialog } from './dialogs';
 import { accountSummary, isReceiver, isSender, plural } from './view';
 
 type DialogState =
@@ -12,6 +12,7 @@ type DialogState =
   | { kind: 'disconnect'; receiverKey: string }
   | { kind: 'risky'; key: string; role: Role; values: SettingValues; notes: ReturnType<typeof riskyChangeNotes>; openTrades: number; done: (saved: boolean) => void }
   | { kind: 'install'; terminalIds: string[] }
+  | { kind: 'ctrader' }
   | null;
 
 function Logo() {
@@ -100,6 +101,8 @@ export function App() {
     return result.ok;
   };
 
+  const installCtraderBot = async () => report(await window.traderelay.installCtraderBot(), 'Opening the cBot in cTrader');
+
   const closeDialog = () => setDialog(null);
   const dialogLinkSender = dialog?.kind === 'disconnect' ? account(state.links.find((link) => link.receiverKey === dialog.receiverKey)?.senderKey) : undefined;
 
@@ -115,6 +118,7 @@ export function App() {
               {state.accounts.some((a) => a.terminal?.eaInstall === 'none') ? 'Install' : 'Update'} EAs in {plural(terminalsToUpdate.length, 'terminal')}
             </button>
           )}
+          {state.bundledCtraderBot && <button className="button button-small" onClick={() => setDialog({ kind: 'ctrader' })}>Add cTrader account</button>}
           <button className="button button-small" onClick={() => { void window.traderelay.clearPositions(); setFitRequest((n) => n + 1); }}>Tidy layout</button>
           {receiversInUse.length > 0 && (
             <button
@@ -175,6 +179,7 @@ export function App() {
               return saveSettings(selected.key, role, values);
             }}
             onInstall={(terminalIds) => setDialog({ kind: 'install', terminalIds })}
+            onInstallCtraderBot={() => void installCtraderBot()}
             onOpenTerminal={async (terminalId) => report(await window.traderelay.openTerminal(terminalId), 'Opening the terminal')}
           />
         )}
@@ -220,6 +225,15 @@ export function App() {
             const { key, role, values, done } = dialog;
             closeDialog();
             done(await saveSettings(key, role, values));
+          }}
+        />
+      )}
+      {dialog?.kind === 'ctrader' && (
+        <CtraderDialog
+          onCancel={closeDialog}
+          onInstall={() => {
+            closeDialog();
+            void installCtraderBot();
           }}
         />
       )}

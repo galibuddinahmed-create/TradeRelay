@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { lotSizingSummary, type riskyChangeNotes } from '../shared/settings';
 import type { Account, Link } from '../shared/types';
-import { copyableTrades, displayName, plural } from './view';
+import { agentName, copyableTrades, displayName, plural } from './view';
 
 function Dialog({ title, children, actions, onCancel }: { title: string; children: React.ReactNode; actions: React.ReactNode; onCancel: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -70,7 +70,7 @@ export function ConnectDialog({ sender, receiver, accounts, links, onConfirm, on
         <p className="callout callout-warn"><strong>{displayName(receiver)} is a live account.</strong> Connecting places real orders on it.</p>
       )}
       {receiver.tradeMode === '' && (
-        <p className="callout callout-warn"><strong>This may be a live account.</strong> The app can’t tell until the EA is running on {displayName(receiver)}. If it is, connecting places real orders on it.</p>
+        <p className="callout callout-warn"><strong>This may be a live account.</strong> The app can’t tell until the {agentName(receiver)} is running on {displayName(receiver)}. If it is, connecting places real orders on it.</p>
       )}
 
       {currentSender && (
@@ -148,6 +148,29 @@ export function RiskyChangeDialog({ notes, openTrades, onConfirm, onCancel }: { 
       <ul className="risk-list">
         {notes.map((note) => <li key={note.name}><strong>{note.label}</strong><span>{note.note}</span></li>)}
       </ul>
+    </Dialog>
+  );
+}
+
+export function CtraderDialog({ onInstall, onCancel }: { onInstall: () => void; onCancel: () => void }) {
+  return (
+    <Dialog
+      title="Copy trades to a cTrader account"
+      onCancel={onCancel}
+      actions={(
+        <>
+          <button className="button" onClick={onCancel}>Close</button>
+          <button className="button button-primary" onClick={onInstall}>Install the cBot</button>
+        </>
+      )}
+    >
+      <p>A cTrader account receives trades through the TradeRelay Receiver cBot, which runs in cTrader on this PC. It has the same settings as the MT5 receiver.</p>
+      <ol className="steps">
+        <li><strong>Install the cBot.</strong> cTrader opens it and adds it to its cBots.</li>
+        <li><strong>Start it on a chart</strong> in the cTrader account you want to copy to, and allow it full access when cTrader asks. It needs that to read the senders’ files.</li>
+        <li><strong>Connect it here.</strong> The account appears on the canvas within a few seconds. Drag an MT5 account’s right dot onto it.</li>
+      </ol>
+      <p className="callout callout-warn">cTrader has to stay open while it copies, as MT5 does. Try it on a demo account first.</p>
     </Dialog>
   );
 }

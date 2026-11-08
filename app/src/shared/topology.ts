@@ -1,6 +1,7 @@
 // How accounts connect. A connection is nothing more than a receiver using one of a
 // sender's channels, so manual setups show up as connections too.
 
+import { platformOfKey } from './protocol';
 import type { Account, Link } from './types';
 
 export function deriveLinks(accounts: Account[]): Link[] {
@@ -23,6 +24,7 @@ export function deriveLinks(accounts: Account[]): Link[] {
 // sender is allowed here: the app asks first.
 export function connectionProblem(senderKey: string, receiverKey: string, links: Link[]): string | null {
   if (senderKey === receiverKey) return "An account can't copy itself.";
+  if (platformOfKey(senderKey) === 'ctrader') return 'A cTrader account can only receive trades. Senders are MT5 accounts.';
   if (links.some((link) => link.senderKey === senderKey && link.receiverKey === receiverKey)) return 'These accounts are already connected.';
 
   // Would the sender end up copying its own trades, through other accounts?

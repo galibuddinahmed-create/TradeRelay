@@ -1,6 +1,7 @@
 // The state the app's main process shares with its window
 
 export type Role = 'sender' | 'receiver';
+export type Platform = 'mt5' | 'ctrader';
 export type SettingType = 'string' | 'int' | 'long' | 'double' | 'bool' | 'color' | 'datetime' | 'enum';
 export type SettingValues = Record<string, string>;
 
@@ -16,6 +17,7 @@ export interface Setting {
   label: string;
   enumType?: string;
   options?: SettingOption[];
+  platform?: Platform;      // only this platform has it, e.g. the cTrader receiver's email address
 }
 
 export interface SettingGroup {
@@ -50,9 +52,10 @@ export interface SenderTrade {
   signalAge: number;
 }
 
-// The EA's .status file
+// The .status file of an EA, or of the cTrader cBot
 export interface EaStatus {
   role: Role;
+  platform: Platform;
   version: string;
   time: number;
   running: boolean;
@@ -132,7 +135,8 @@ export interface Terminal {
 }
 
 export interface Account {
-  key: string;              // <login>_<server>
+  key: string;              // <login>_<server>, where a cTrader account's server is cTrader-<broker>
+  platform: Platform;       // cTrader accounts only receive
   login: string;
   server: string;
   broker: string;           // company name, else from the terminal's name
@@ -158,6 +162,7 @@ export interface AppState {
   accounts: Account[];
   links: Link[];
   bundledVersion: string;
+  bundledCtraderBot: boolean;   // this app has the cTrader cBot to install
   sharedFolder: string;
   sharedFolderOk: boolean;
   sandbox: boolean;
@@ -186,6 +191,7 @@ export interface TradeRelayApi {
   clearPositions(): Promise<void>;
   setNickname(key: string, nickname: string): Promise<void>;
   installEAs(terminalIds: string[]): Promise<ActionResult>;
+  installCtraderBot(): Promise<ActionResult>;
   openTerminal(terminalId: string): Promise<ActionResult>;
 }
 

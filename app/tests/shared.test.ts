@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { accountKey, defaultChannel, formatConfig, isValidChannel, parseAppFileName, parseChannels, parseConfig, parseSnapshotTrades, parseStatus } from '../src/shared/protocol';
-import { defaultsOf, findSetting, isSettingShown, lotSizingSummary, normaliseValues, riskyChangeNotes, sameValue, schema, settingLabel, settingsOf, validateAll, validateSetting } from '../src/shared/settings';
+import { accountKey, defaultChannel, formatConfig, isValidChannel, parseAppFileName, parseChannels, parseConfig, parseSnapshotTrades, parseStatus, platformOfKey } from '../src/shared/protocol';
+import { defaultsOf, findSetting, groupsOf, isSettingShown, lotSizingSummary, normaliseValues, riskyChangeNotes, sameValue, schema, settingLabel, settingsOf, validateAll, validateSetting } from '../src/shared/settings';
 import { connectionProblem, deriveLinks } from '../src/shared/topology';
 import type { Account, Link, Role, RoleState } from '../src/shared/types';
 
@@ -127,7 +127,20 @@ describe('the schema generated from the EAs', () => {
   });
 
   it('keeps the input groups in order', () => {
-    expect(schema.receiver.groups.map((group) => group.title.split('.')[0])).toEqual(Array.from({ length: 14 }, (_, i) => String(i + 1)));
+    expect(groupsOf('receiver').map((group) => group.title.split('.')[0])).toEqual(Array.from({ length: 14 }, (_, i) => String(i + 1)));
+    expect(groupsOf('receiver', 'ctrader').map((group) => group.title.split('.')[0])).toEqual(Array.from({ length: 15 }, (_, i) => String(i + 1)));
+    expect(schema.receiver.groups).toHaveLength(15);
+  });
+
+  it('matches the generated cTrader settings and parameters, which the cBot compiles against', () => {
+    const core = readFileSync(join(__dirname, '..', '..', 'cTrader', 'Core', 'ReceiverSettings.generated.cs'), 'utf8');
+    const parameters = readFileSync(join(__dirname, '..', '..', 'cTrader', 'TradeRelay Receiver', 'TradeRelay Receiver', 'Parameters.generated.cs'), 'utf8');
+    for (const setting of settingsOf('receiver', 'ctrader')) {
+      expect(core, setting.name).toContain(`case "${setting.name}":`);
+      expect(parameters, setting.name).toContain(` ${setting.name} { get; set; }`);
+    }
+    expect(core).not.toContain('case "UseAppSettings"');
+    expect(parameters).toContain(' UseAppSettings { get; set; }');
   });
 });
 
@@ -204,7 +217,7 @@ function roleState(role: Role, channels: string[]): RoleState {
 }
 
 function account(key: string, sends: string[], receives: string[]): Account {
-  return { key, login: key, server: 'S', broker: key, holder: '', nickname: '', tradeMode: '', currency: '', sender: roleState('sender', sends), receiver: roleState('receiver', receives) };
+  return { key, platform: platformOfKey(key), login: key, server: 'S', broker: key, holder: '', nickname: '', tradeMode: '', currency: '', sender: roleState('sender', sends), receiver: roleState('receiver', receives) };
 }
 
 describe('connections', () => {
@@ -242,5 +255,34 @@ describe('connections', () => {
 
   it('refuse what already exists', () => {
     expect(connectionProblem('A', 'B', chain)).toMatch(/already/);
+  });
+
+  it('let a cTrader account receive, but not send', () => {
+    expect(connectionProblem('A', '5001_cTrader-IC_Markets', chain)).toBeNull();
+    expect(connectionProblem('5001_cTrader-IC_Markets', 'D', chain)).toMatch(/cTrader account can only receive/);
+  });
+});
+
+describe('cTrader accounts', () => {
+  it('are told apart by the server the cBot gives them', () => {
+    expect(platformOfKey(accountKey('5001', 'cTrader-IC Markets'))).toBe('ctrader');
+    expect(platformOfKey('123456_FusionMarkets-Demo')).toBe('mt5');
+    expect(platformOfKey('123456_Broker_cTrader-like')).toBe('mt5');
+  });
+
+  it('read the platform from the status, which the MT5 EAs leave out', () => {
+    const status = (extra: string) => `TRSTATUS|1\nrole=receiver\n${extra}END\n`;
+    expect(parseStatus(status('platform=ctrader\n'))?.platform).toBe('ctrader');
+    expect(parseStatus(status(''))?.platform).toBe('mt5');
+  });
+
+  it('have every receiver setting, plus their own, which MT5 receivers never get', () => {
+    const mt5 = settingsOf('receiver').map((setting) => setting.name);
+    const ctrader = settingsOf('receiver', 'ctrader').map((setting) => setting.name);
+    expect(ctrader).toEqual([...mt5, 'AlertEmailAddress']);
+    expect(groupsOf('receiver', 'ctrader').at(-1)?.title).toBe('15. cTrader');
+    expect(defaultsOf('receiver')).not.toHaveProperty('AlertEmailAddress');
+    expect(normaliseValues('receiver', { AlertEmailAddress: 'me@example.com' })).not.toHaveProperty('AlertEmailAddress');
+    expect(normaliseValues('receiver', { AlertEmailAddress: 'me@example.com' }, 'ctrader').AlertEmailAddress).toBe('me@example.com');
   });
 });

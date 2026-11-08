@@ -345,6 +345,69 @@ describe('installing the EAs', () => {
   });
 });
 
+describe('cTrader accounts', () => {
+  const T = '5001_cTrader-IC_Markets';
+  const ctraderStatus = (fields: Record<string, string> = {}) => writeStatus(T, 'receiver', {
+    platform: 'ctrader', version: '2.20', login: '5001', server: 'cTrader-IC Markets', company: 'IC Markets', tradeMode: 'demo', hedging: '1', channel: 'main', ...fields,
+  });
+
+  it('appear once the cBot runs, with no terminal, as receivers only', async () => {
+    ctraderStatus();
+    await service.refresh();
+    const ctrader = account(T);
+    expect(ctrader.platform).toBe('ctrader');
+    expect(ctrader.broker).toBe('IC Markets');
+    expect(ctrader.terminal).toBeUndefined();
+    expect(ctrader.receiver.values).toHaveProperty('AlertEmailAddress', '');
+    expect(account(A).platform).toBe('mt5');
+    expect(account(A).receiver.values).not.toHaveProperty('AlertEmailAddress');
+  });
+
+  it('get the cTrader settings when connected, which an MT5 receiver never does', async () => {
+    ctraderStatus();
+    await service.refresh();
+    expect(await service.connect({ senderKey: A, receiverKey: T, copyOpenTrades: false })).toEqual({ ok: true });
+    expect(readCfg(T, 'receiver')?.values).toMatchObject({ Channel: readCfg(A, 'sender')?.values.Channel, AlertEmailAddress: '' });
+
+    expect(await service.connect({ senderKey: A, receiverKey: B, copyOpenTrades: false })).toEqual({ ok: true });
+    expect(readCfg(B, 'receiver')?.values).not.toHaveProperty('AlertEmailAddress');
+
+    expect(await service.saveSettings(T, 'receiver', { AlertEmailAddress: 'me@example.com' })).toEqual({ ok: true });
+    expect(readCfg(T, 'receiver')?.values.AlertEmailAddress).toBe('me@example.com');
+  });
+
+  it("can't send", async () => {
+    ctraderStatus();
+    await service.refresh();
+    expect((await service.connect({ senderKey: T, receiverKey: A, copyOpenTrades: false })).error).toMatch(/only receive/);
+  });
+
+  it('stay a while after the cBot stops, then go unless the app manages them', async () => {
+    ctraderStatus({ running: '0', time: String(now - 86400) });
+    await service.refresh();
+    expect(account(T)).toBeDefined();
+
+    ctraderStatus({ running: '0', time: String(now - 40 * 86400) });
+    await service.refresh();
+    expect(account(T)).toBeUndefined();
+  });
+
+  it('have their cBot installed by opening it, which cTrader does', async () => {
+    expect((await service.installCtraderBot()).error).toMatch(/no cTrader cBot/);
+
+    writeFileSync(join(bundled, 'TradeRelay Receiver.algo'), 'algo');
+    const opened: string[] = [];
+    const real = new Service({
+      terminalRoot: root, storePath: join(root, 'layout.json'), bundledFolder: bundled, programFiles: [],
+      listRunningExes: async () => [], listRegisteredFolders: async () => [], sandbox: false, now: () => now,
+      openPath: async (path) => { opened.push(path); return ''; },
+    });
+    await real.start();
+    expect(real.getState().bundledCtraderBot).toBe(true);
+    expect(await real.installCtraderBot()).toEqual({ ok: true });
+    expect(opened).toEqual([join(bundled, 'TradeRelay Receiver.algo')]);
+  });
+});
 describe('layout', () => {
   it('remembers positions and names', async () => {
     await service.setPosition(A, 10.4, 20.6);
