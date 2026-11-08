@@ -11,7 +11,7 @@
         uninstall entries in the registry.
     MT4 terminals are skipped.
 
-    Copies the files in the TradeRelay folder into MQL5\Experts\TradeRelay in
+    Copies the compiled EAs and their source into MQL5\Experts\TradeRelay in
     each terminal. They then show in the terminal's Navigator under
     Expert Advisors > TradeRelay. Terminals which are running pick the files up
     straight away; an EA which is already on a chart restarts with the new version.
@@ -46,7 +46,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# In a release ZIP the EAs are in a folder beside this script; in the repository, in EAs
 $SourceDir = Join-Path $PSScriptRoot 'TradeRelay'
+if (-not (Test-Path $SourceDir)) { $SourceDir = Join-Path (Split-Path $PSScriptRoot -Parent) 'EAs' }
+
 $TargetSubfolder = 'Experts\TradeRelay'
 $FilesToInstall = @('*.ex5', '*.mq5', '*.mqh')
 
@@ -146,7 +150,7 @@ if (-not $Uninstall -and -not $List) {
     $sourceFiles = @(Get-ChildItem $SourceDir -File -Include $FilesToInstall -Recurse -ErrorAction SilentlyContinue)
     $compiled = @($sourceFiles | Where-Object Extension -eq '.ex5')
     if ($compiled.Count -lt 2) {
-        Write-Host "The compiled EAs (.ex5) are missing from $SourceDir. Run build.ps1 first." -ForegroundColor Red
+        Write-Host "The compiled EAs (.ex5) are missing from $SourceDir. Run scripts\build.ps1 first." -ForegroundColor Red
         exit 1
     }
 }

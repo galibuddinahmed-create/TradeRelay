@@ -1,13 +1,22 @@
 # FX Blue's filter libraries and a modified copy of them: licensed for personal use only, not for distribution
+fx-blue-reference/
 original/
 CopierReceiverFilter.*
 CopierSenderFilter.*
 
-# Build output: compiled EAs ship in GitHub releases, made by release.ps1
+# Build output: compiled EAs ship in GitHub releases, made by scripts\release.ps1
 *.ex5
-dist/
+releases/
+
+# The app's installer, built by "npm run dist": too big for GitHub
+/TradeRelay*.exe
 
 # MetaEditor compile logs
 *.log
+
+# The desktop app's dependencies and build output
+app/node_modules/
+app/build/
+app/release/
 
 .claude/

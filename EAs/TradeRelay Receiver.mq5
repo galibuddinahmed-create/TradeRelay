@@ -15,7 +15,7 @@ UseCustomOrderComment, by a record kept in the terminal's global variables).
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.20"
+#property version     "2.30"
 #property description "Copies trades from a TradeRelay Sender on the same computer."
 
 #include <Trade\Trade.mqh>
@@ -64,6 +64,7 @@ enum ENUM_ADJUST_SIDES {
 
 input group "1. Connection"
 input string Channel                          = "main";        // Channel name (the same as on the sender)
+input bool   UseAppSettings                   = true;          // Take settings from the TradeRelay app, when it has some for this account, instead of these inputs
 input long   MagicNumber                      = 0;             // Magic number for copied trades (0 = automatic, from the channel)
 input int    MaxHeartbeatAgeSeconds           = 10;            // Pause if the sender stops updating for this many seconds
 input int    PollIntervalMs                   = 100;           // How often to check the sender, in milliseconds
@@ -198,6 +199,7 @@ input string NoHeartbeat_ScreenAlertText      = "No heartbeat for TradeRelay rec
 input string NoHeartbeat_EmailSubjectLine     = "No heartbeat for TradeRelay receiver on account {ACC}"; // Missing sender: email subject
 input string NoHeartbeat_EmailBody            = "No heartbeat for TradeRelay receiver on account {ACC}"; // Missing sender: email text
 
+#include "TradeRelayReceiverSettings.mqh"
 
 
 struct SenderSymbol {
@@ -328,10 +330,12 @@ double         glClosedToday = 0;
 ulong          glClosedTodayTime = 0;
 string         glSettingLabels[];
 string         glSettingValues[];
+int            glTimerMs = 0;
 
 
 int OnInit()
 {
+   ResetSettings();
    if (!IsValidChannel(Channel)) {
       Alert("TradeRelay Receiver: the channel name can only contain letters, digits, - and _ (up to 32 characters)");
       return INIT_PARAMETERS_INCORRECT;
@@ -346,18 +350,25 @@ int OnInit()
    glStartTime = TimeLocal();
    glLastCleanup = TimeLocal();
    glLastLogReset = TimeLocal();
-   EventSetMillisecondTimer(MathMax(50, PollIntervalMs));
+   glTimerMs = MathMax(50, PollIntervalMs);
+   EventSetMillisecondTimer(glTimerMs);
 
    BuildSettingsSummary();
-   glDashboard.Init("TradeRelayReceiver", "TradeRelay Receiver", "v" + TR_VERSION, DashboardCorner, DashboardScale,
-                    BackgroundColour, LabelColour, AccentColour);
+   StartDashboard();
    SetStatus("Starting", "Starting", DASH_NEUTRAL);
+
+   // The app's settings, if it has any for this account, replace the inputs
+   FolderCreate(TR_FOLDER + "\\app", FILE_COMMON);
+   ResetAppLink(UseAppSettings);
+   CheckAppSettings();
+   WriteAppStatus();
    return INIT_SUCCEEDED;
 }
 
 void OnDeinit(const int reason)
 {
    EventKillTimer();
+   WriteAppStatus(false);
    glDashboard.Destroy();
 }
 
@@ -371,6 +382,18 @@ void OnChartEvent(const int id, const long& lparam, const double& dparam, const 
 }
 
 void OnTimer()
+{
+   CheckAppSettings();
+   if (glIdleReason == "") {
+      Receive();
+   } else {
+      CollectCopies();
+      SetStatus(glIdleReason, "Idle", DASH_NEUTRAL);
+   }
+   WriteAppStatus();
+}
+
+void Receive()
 {
    CollectCopies();
    DetectClosedCopies();
@@ -472,6 +495,111 @@ bool ParseSettings()
 
    if (PreventPartialExits && IgnorePartialExits) Print("PreventPartialExits is on, so IgnorePartialExits has no effect");
    return true;
+}
+
+void StartDashboard()
+{
+   glDashboard.Destroy();
+   glDashboard.Init("TradeRelayReceiver", "TradeRelay Receiver", "v" + TR_VERSION, DashboardCorner, DashboardScale,
+                    BackgroundColour, LabelColour, AccentColour);
+}
+
+// Takes up new settings from the TradeRelay app, in place of the inputs
+void CheckAppSettings()
+{
+   if (!UseAppSettings) {
+      NoteAppAccount();
+      return;
+   }
+
+   string text = "";
+   if (!AppSettingsChanged("receiver", text)) return;
+
+   string oldChannel = Channel;
+   long oldMagic = glMagic;
+
+   ResetSettings();
+   glAppError = "";
+   glIdleReason = "";
+   if (text != "" && !ApplyAppSettings(text)) {
+      glIdleReason = "The app's settings can't be used: " + glAppError;
+   } else if (Channel == "") {
+      glIdleReason = "Not connected to a sender in the TradeRelay app";
+   } else if (!IsValidChannel(Channel)) {
+      glIdleReason = "The channel name can only contain letters, digits, - and _ (up to 32 characters)";
+   } else if (!ParseSettings()) {
+      glIdleReason = "The app's settings can't be used: see the Experts tab";
+   }
+
+   // Idle keeps the old magic number, so that the old copies still show in the app
+   if (glIdleReason == "") glMagic = (MagicNumber > 0) ? MagicNumber : AutoMagic(Channel);
+   glTrade.SetExpertMagicNumber((ulong)glMagic);
+   glTrade.SetDeviationInPoints((ulong)MathMax(0, MarketOrderSlippageParameter));
+
+   // A different channel means a different sender: forget what the old one was doing
+   if (Channel != oldChannel) {
+      glSnapTime = 0;
+      glSnapReady = false;
+      ArrayResize(glSnapSymbols, 0);
+      ArrayResize(glSnapItems, 0);
+      glStartTime = TimeLocal();
+      glHeartbeatAlerted = false;
+   }
+
+   // The old copies keep the old magic number, so they stay open and this receiver leaves
+   // them alone. With a fixed MagicNumber they look like copies of the new sender's trades
+   // and would be closed, so the check on the sender's account stays on and pauses instead.
+   if (glMagic != oldMagic) {
+      glLockedLogin = 0;
+      glHavePrevCopies = false;
+   }
+
+   ArrayResize(glResolvedFrom, 0);
+   ArrayResize(glResolvedTo, 0);
+
+   int timerMs = MathMax(50, PollIntervalMs);
+   if (timerMs != glTimerMs) {
+      EventKillTimer();
+      EventSetMillisecondTimer(timerMs);
+      glTimerMs = timerMs;
+   }
+
+   BuildSettingsSummary();
+   StartDashboard();
+   glLastPanel = 0;
+   Print(text == "" ? "Using the settings from the inputs" : "Using settings from the TradeRelay app, revision " + IntegerToString(glAppRevision));
+}
+
+// Tells the app what this receiver is doing, once a second
+void WriteAppStatus(bool running = true)
+{
+   if (glAppKey == "") return;
+   WriteAppSettingsInForce("receiver", SettingsText());
+   if (running && GetTickCount64() - glAppStatusTime < 1000) return;
+   glAppStatusTime = GetTickCount64();
+
+   int ctCopies = ArraySize(glCopies);
+   double open = 0;
+   for (int i = 0; i < ctCopies; i++) open += glCopies[i].profit;
+
+   string text = AppStatusCommon("receiver", running, UseAppSettings, glStatus, glStatusBadge, glStatusLevel);
+   text += StatusLine("channel", Channel);
+   text += StatusLine("magic", IntegerToString(glMagic));
+   text += StatusLine("senderLogin", IntegerToString(glSnapLogin));
+   text += StatusLine("senderTime", IntegerToString(glSnapTime));
+   text += StatusLine("senderItems", IntegerToString(ArraySize(glSnapItems)));
+   text += StatusLine("copies", IntegerToString(ctCopies));
+   text += StatusLine("openPnl", DoubleToString(open, 2));
+   text += StatusLine("closedToday", DoubleToString(ClosedProfitToday(), 2));
+   text += StatusLine("halted", glHalted ? "1" : "0");
+   text += StatusLine("lastAction", glLastAction);
+   for (int i = 0; i < ctCopies; i++) {
+      text += StringFormat("copy=%s|%s|%s|%d|%s|%s|%s|%s|%s\n", IdToString(glCopies[i].ticket), IdToString(glCopies[i].senderId), glCopies[i].symbol, glCopies[i].type,
+                           DoubleToString(glCopies[i].volume, 2), DoubleToString(glCopies[i].price, 8), DoubleToString(glCopies[i].sl, 8),
+                           DoubleToString(glCopies[i].tp, 8), DoubleToString(glCopies[i].profit, 2));
+   }
+   text += "END\n";
+   WriteCommonText(AppFile(glAppKey, "receiver", "status"), text);
 }
 
 // A stable magic number from the channel name, so each channel gets its own
@@ -872,6 +1000,13 @@ void Synchronise()
    for (int i = 0; i < ctItems; i++) {
       if (HasCopy(glSnapItems[i].id)) continue;
       if (IsDone(glSnapItems[i].id)) continue;
+
+      // Connected in the app to copy only new trades: leave what the sender offered before that
+      if (glAppLinkedAt > 0 && glSnapItems[i].signalAge >= 0 && glSnapTime - glSnapItems[i].signalAge < glAppLinkedAt) {
+         SetDone(glSnapItems[i].id);
+         Log("Not copying sender trade " + IdToString(glSnapItems[i].id) + ": it was open before this receiver was connected in the app");
+         continue;
+      }
       OpenCopy(glSnapItems[i]);
    }
 
@@ -2393,7 +2528,7 @@ void ShowPanel(bool force)
    glLastPanel = GetTickCount64();
 
    string account = "#" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN));
-   glDashboard.Begin(Joined(UserDescription, Joined(account, "channel " + Channel)), glStatusBadge, glStatusLevel);
+   glDashboard.Begin(Joined(UserDescription, Joined(account, Channel == "" ? "not connected" : "channel " + Channel)), glStatusBadge, glStatusLevel);
 
    glDashboard.Section("Live");
    glDashboard.Row("Status", glStatus, glStatusLevel == DASH_OK ? clrNONE : DashLevelColour(glStatusLevel));
@@ -2634,6 +2769,7 @@ void BuildSettingsSummary()
    ArrayResize(glSettingLabels, 0);
    ArrayResize(glSettingValues, 0);
 
+   if (glAppText != "") AddSetting("Set by", "TradeRelay app");
    AddSetting("Lot sizing", LotSizingText());
 
    string limits = "";

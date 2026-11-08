@@ -10,13 +10,14 @@ investor password.
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.20"
+#property version     "2.30"
 #property description "Publishes this account's trades to TradeRelay Receivers on the same computer."
 
 #include "TradeRelayCommon.mqh"
 
 input group "1. Connection"
 input string Channel                    = "main";   // Channel name (separate several with commas to feed several receivers)
+input bool   UseAppSettings             = true;     // Take settings from the TradeRelay app, when it has some for this account, instead of these inputs
 input int    TradeWatchFrequencyMS      = 250;      // How often to publish trade changes, in milliseconds
 input int    StartupDelaySeconds        = 5;        // After connecting, wait this many seconds before publishing (MT5 can briefly show no trades)
 
@@ -66,6 +67,8 @@ input group "9. Advanced"
 input bool   SendOrderComments          = true;     // Send order comments (for receivers that use the sender's comments)
 input bool   AllowMT5NettingAccount     = false;    // Allow sending from a netting account
 
+#include "TradeRelaySenderSettings.mqh"
+
 string   glChannels[];
 string   glSymbolFilter[];
 bool     glSymbolExclude = false;
@@ -100,6 +103,7 @@ int      glHeldWaiting = 0;
 datetime glLastWrite = 0;
 string   glSettingLabels[];
 string   glSettingValues[];
+int      glTimerMs = 0;
 
 // When each trade became available for copying (0 = not yet), and whether it was
 // already open when the sender started, by id
@@ -115,41 +119,23 @@ double   glVolumeInitial[];
 
 int OnInit()
 {
-   bool unused = false;
-   ParseFilterList(Channel, glChannels, unused);
-   if (ArraySize(glChannels) == 0) {
-      Alert("TradeRelay Sender: enter a channel name");
-      return INIT_PARAMETERS_INCORRECT;
-   }
-   for (int i = 0; i < ArraySize(glChannels); i++) {
-      if (!IsValidChannel(glChannels[i])) {
-         Alert("TradeRelay Sender: channel names can only contain letters, digits, - and _ (up to 32 characters)");
-         return INIT_PARAMETERS_INCORRECT;
-      }
-   }
-
-   ParseFilterList(IncludeSymbols, glSymbolFilter, glSymbolExclude);
-   ParseFilterList(IncludeOrderComments, glCommentFilter, glCommentExclude);
-   if (!ParseMagicNumbers(IncludeMagicNumbers)) {
-      Alert("TradeRelay Sender: IncludeMagicNumbers should look like 0,1234,100-799 or file:magics.txt");
-      return INIT_PARAMETERS_INCORRECT;
-   }
-   if (!ParseKeyValues(SymbolMultipliers, glMultiplierSymbols, glMultiplierValues)) {
-      Alert("TradeRelay Sender: SymbolMultipliers should look like GBPUSD=2,USDCHF=0.5");
-      return INIT_PARAMETERS_INCORRECT;
-   }
-   if (!ParseKeyValues(CustomPipSizes, glPipSymbols, glPipSizes)) {
-      Alert("TradeRelay Sender: CustomPipSizes should look like XAUUSD=0.1,GER40=1");
-      return INIT_PARAMETERS_INCORRECT;
-   }
+   ResetSettings();
+   if (!ParseSettings()) return INIT_PARAMETERS_INCORRECT;
 
    BuildSettingsSummary();
-   glDashboard.Init("TradeRelaySender", "TradeRelay Sender", "v" + TR_VERSION, DashboardCorner, DashboardScale,
-                    BackgroundColour, LabelColour, AccentColour);
+   StartDashboard();
 
    FolderCreate(TR_FOLDER, FILE_COMMON);
-   EventSetMillisecondTimer(MathMax(50, TradeWatchFrequencyMS));
+   FolderCreate(TR_FOLDER + "\\app", FILE_COMMON);
+   glTimerMs = MathMax(50, TradeWatchFrequencyMS);
+   EventSetMillisecondTimer(glTimerMs);
+
+   // The app's settings, if it has any for this account, replace the inputs
+   ResetAppLink(UseAppSettings);
+   CheckAppSettings();
+
    Publish(true);
+   WriteAppStatus();
    return INIT_SUCCEEDED;
 }
 
@@ -160,12 +146,15 @@ void OnDeinit(const int reason)
    // Tell receivers straight away that the sender has stopped, so that they
    // pause instead of waiting for the heartbeat to go stale
    Publish(false);
+   WriteAppStatus(false);
    glDashboard.Destroy();
 }
 
 void OnTimer()
 {
+   CheckAppSettings();
    Publish(true);
+   WriteAppStatus();
 }
 
 // Publish trade changes immediately rather than waiting for the timer
@@ -181,6 +170,109 @@ void OnChartEvent(const int id, const long& lparam, const double& dparam, const 
       glDashboard.ToggleCollapsed();
       ShowPanel(true);
    }
+}
+
+
+/* *************************************************************************************
+Settings
+************************************************************************************* */
+
+bool ParseSettings()
+{
+   bool unused = false;
+   ParseFilterList(Channel, glChannels, unused);
+   if (ArraySize(glChannels) == 0) {
+      Alert("TradeRelay Sender: enter a channel name");
+      return false;
+   }
+   for (int i = 0; i < ArraySize(glChannels); i++) {
+      if (!IsValidChannel(glChannels[i])) {
+         Alert("TradeRelay Sender: channel names can only contain letters, digits, - and _ (up to 32 characters)");
+         return false;
+      }
+   }
+
+   ParseFilterList(IncludeSymbols, glSymbolFilter, glSymbolExclude);
+   ParseFilterList(IncludeOrderComments, glCommentFilter, glCommentExclude);
+   if (!ParseMagicNumbers(IncludeMagicNumbers)) {
+      Alert("TradeRelay Sender: IncludeMagicNumbers should look like 0,1234,100-799 or file:magics.txt");
+      return false;
+   }
+   if (!ParseKeyValues(SymbolMultipliers, glMultiplierSymbols, glMultiplierValues)) {
+      Alert("TradeRelay Sender: SymbolMultipliers should look like GBPUSD=2,USDCHF=0.5");
+      return false;
+   }
+   if (!ParseKeyValues(CustomPipSizes, glPipSymbols, glPipSizes)) {
+      Alert("TradeRelay Sender: CustomPipSizes should look like XAUUSD=0.1,GER40=1");
+      return false;
+   }
+   return true;
+}
+
+void StartDashboard()
+{
+   glDashboard.Destroy();
+   glDashboard.Init("TradeRelaySender", "TradeRelay Sender", "v" + TR_VERSION, DashboardCorner, DashboardScale,
+                    BackgroundColour, LabelColour, AccentColour);
+}
+
+// Takes up new settings from the TradeRelay app, in place of the inputs
+void CheckAppSettings()
+{
+   if (!UseAppSettings) {
+      NoteAppAccount();
+      return;
+   }
+
+   string text = "";
+   if (!AppSettingsChanged("sender", text)) return;
+
+   // Tell receivers straight away, in case this sender no longer feeds them. Those it
+   // still feeds won't notice: it publishes again as soon as this has finished.
+   if (glLastWrite > 0 && glIdleReason == "") Publish(false);
+
+   ResetSettings();
+   glAppError = "";
+   glIdleReason = "";
+   if (text != "" && !ApplyAppSettings(text)) {
+      glIdleReason = "The app's settings can't be used: " + glAppError;
+   } else if (Trim(Channel) == "") {
+      ArrayResize(glChannels, 0);
+      glIdleReason = "No receivers connected in the TradeRelay app";
+   } else if (!ParseSettings()) {
+      glIdleReason = "The app's settings can't be used: see the Experts tab";
+   }
+
+   int timerMs = MathMax(50, TradeWatchFrequencyMS);
+   if (timerMs != glTimerMs) {
+      EventKillTimer();
+      EventSetMillisecondTimer(timerMs);
+      glTimerMs = timerMs;
+   }
+
+   BuildSettingsSummary();
+   StartDashboard();
+   glLastPanel = 0;
+   Print(text == "" ? "Using the settings from the inputs" : "Using settings from the TradeRelay app, revision " + IntegerToString(glAppRevision));
+}
+
+// Tells the app what this sender is doing, once a second
+void WriteAppStatus(bool running = true)
+{
+   if (glAppKey == "") return;
+   WriteAppSettingsInForce("sender", SettingsText());
+   if (running && GetTickCount64() - glAppStatusTime < 1000) return;
+   glAppStatusTime = GetTickCount64();
+
+   string text = AppStatusCommon("sender", running, UseAppSettings, glStatus, glStatusBadge, glStatusLevel);
+   text += StatusLine("channel", Channel);
+   text += StatusLine("published", IntegerToString(glPublished));
+   text += StatusLine("heldWaiting", IntegerToString(glHeldWaiting));
+   text += StatusLine("heldExisting", IntegerToString(glHeldExisting));
+   text += StatusLine("writeFailures", IntegerToString(glWriteFailures));
+   text += StatusLine("warning", glLastWarning);
+   text += "END\n";
+   WriteCommonText(AppFile(glAppKey, "sender", "status"), text);
 }
 
 
@@ -489,6 +581,13 @@ double ProfitPips(string symbol, bool isBuy, double openPrice)
 
 void Publish(bool running)
 {
+   if (glIdleReason != "") {
+      glPublished = 0;
+      SetStatus(glIdleReason, "Idle", DASH_NEUTRAL);
+      if (running) ShowPanel(false);
+      return;
+   }
+
    glHeldExisting = 0;
    glHeldWaiting = 0;
    bool ready = running && UpdateReady();
@@ -713,8 +812,10 @@ void BuildSettingsSummary()
    ArrayResize(glSettingLabels, 0);
    ArrayResize(glSettingValues, 0);
 
+   if (glAppText != "") AddSetting("Set by", "TradeRelay app");
+
    // In the same order as the input groups
-   AddSetting(ArraySize(glChannels) == 1 ? "Channel" : "Channels", ListText(glChannels, false, ""));
+   AddSetting(ArraySize(glChannels) == 1 ? "Channel" : "Channels", ListText(glChannels, false, "None"));
 
    AddSetting("Sends", (IncludePendingOrders ? "Positions and pending orders" : "Positions only")
                        + (CopyMT5WorkingMarketOrders ? Sep() + "unconfirmed market orders" : ""));
