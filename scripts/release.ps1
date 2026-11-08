@@ -134,6 +134,9 @@ Write-Host "Packaged $appExe"
 Write-Host "  SHA-256 $appHash"
 $algoHash = (Get-FileHash $algo -Algorithm SHA256).Hash.ToLower()
 
+# GitHub turns the spaces in an asset's name into dots, so that's the name people download
+$algoAsset = (Split-Path $algo -Leaf) -replace ' ', '.'
+
 if ($PackageOnly) { exit 0 }
 
 # Publish
@@ -150,9 +153,9 @@ SHA-256 of TradeRelay-Setup.exe: ``$appHash``
 
 ## cTrader
 
-To copy MT5 trades to a cTrader account, click **Add cTrader account** in the app, or download **TradeRelay Receiver.algo** below and double-click it. cTrader adds it to its cBots. Start it on a chart in the cTrader account, allow it full access when cTrader asks, and connect it in the app. cTrader has to stay open while it copies.
+To copy MT5 trades to a cTrader account, click **Add cTrader account** in the app, or download **$algoAsset** below and double-click it. cTrader adds it to its cBots. Start it on a chart in the cTrader account, allow it full access when cTrader asks, and connect it in the app. cTrader has to stay open while it copies.
 
-SHA-256 of TradeRelay Receiver.algo: ``$algoHash``
+SHA-256 of ${algoAsset}: ``$algoHash``
 
 ## Install only the EAs, without the app
 
