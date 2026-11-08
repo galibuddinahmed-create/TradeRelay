@@ -1,17 +1,24 @@
 <#
 .SYNOPSIS
-    Compiles the TradeRelay EAs with MetaEditor.
+    Compiles the TradeRelay EAs with MetaEditor, and the cTrader cBot with the .NET SDK.
 
 .DESCRIPTION
     Uses MetaEditor64.exe from the first MT5 terminal found on this PC, and that
     terminal's MQL5\Include folder for the standard library. The .ex5 files are
     written next to the sources in the EAs folder, ready for installer\install.ps1.
 
+    The cBot is built with "dotnet build", after its tests pass, and TradeRelay
+    Receiver.algo is copied into the EAs folder too, where the app finds it.
+
 .PARAMETER MetaEditor
     Path to MetaEditor64.exe, if you want a particular one.
+
+.PARAMETER SkipCtrader
+    Builds the EAs only, e.g. on a PC without the .NET SDK.
 #>
 param(
-    [string]$MetaEditor
+    [string]$MetaEditor,
+    [switch]$SkipCtrader
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,5 +86,36 @@ if ($errors -gt 0) {
     Write-Host 'Build failed.' -ForegroundColor Red
     exit 1
 }
+
+# The cTrader cBot: tested, then built as TradeRelay Receiver.algo
+if (-not $SkipCtrader) {
+    $dotnet = Get-Command dotnet -ErrorAction SilentlyContinue
+    $dotnetPath = if ($dotnet) { $dotnet.Source } else { Join-Path $env:ProgramFiles 'dotnet\dotnet.exe' }
+    if (-not (Test-Path $dotnetPath)) {
+        Write-Host 'The .NET SDK is needed to build the cTrader cBot (winget install Microsoft.DotNet.SDK.10), or use -SkipCtrader.' -ForegroundColor Red
+        exit 1
+    }
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+    $ErrorActionPreference = 'Continue'
+
+    & $dotnetPath test (Join-Path $Root 'cTrader\Tests\TradeRelay.Tests.csproj') --nologo --verbosity quiet
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'The cTrader cBot''s tests failed.' -ForegroundColor Red
+        exit 1
+    }
+
+    $project = Join-Path $Root 'cTrader\TradeRelay Receiver\TradeRelay Receiver\TradeRelay Receiver.csproj'
+    & $dotnetPath build $project --configuration Release --nologo --verbosity quiet
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Building the cTrader cBot failed.' -ForegroundColor Red
+        exit 1
+    }
+    $algo = Join-Path $Root 'cTrader\TradeRelay Receiver\TradeRelay Receiver\bin\Release\net6.0\TradeRelay Receiver.algo'
+    Copy-Item $algo (Join-Path $SourceDir 'TradeRelay Receiver.algo') -Force
+    Write-Host ''
+    Write-Host 'TradeRelay Receiver.algo (cTrader)' -ForegroundColor Green
+}
+
+Write-Host ''
 Write-Host 'Build succeeded. Run "installer\Install TradeRelay.cmd", or install from the app after "npm run dist", to install.' -ForegroundColor Green
 exit 0

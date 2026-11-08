@@ -24,12 +24,14 @@ const FTMO = '531004412_FTMO-Server4';
 const LITE = '41002233_LiteFinance-MT5-Demo';
 const ULTIMA = '880123_UltimaMarkets-Demo';
 const CITY = '7100456_CityTradersImperium-Real';
+const CTRADER = '5203311_cTrader-IC_Markets';
 
-// The real terminals' shared folder, to prove afterwards that the test left it alone
+// The real terminals' shared folder, to prove afterwards that the test left it alone. Only the
+// app writes .cfg files there; EAs running in real terminals rewrite their other files every second.
 function realFolderSignature() {
-  const folder = join(process.env.APPDATA, 'MetaQuotes', 'Terminal', 'Common', 'Files', 'TradeRelay');
+  const folder = join(process.env.APPDATA, 'MetaQuotes', 'Terminal', 'Common', 'Files', 'TradeRelay', 'app');
   if (!existsSync(folder)) return 'absent';
-  return readdirSync(folder).sort().map((name) => {
+  return readdirSync(folder).filter((name) => name.endsWith('.cfg')).sort().map((name) => {
     const stat = statSync(join(folder, name));
     return `${name}:${stat.size}:${stat.mtimeMs}`;
   }).join('|');
@@ -294,6 +296,44 @@ try {
     await waitForText(node(CITY), 'Prop account', 5000);
     const layout = JSON.parse(readFileSync(join(sandbox, 'app-data', 'layout.json'), 'utf8'));
     assert.equal(layout.nicknames[CITY], 'Prop account');
+  });
+
+  await step('a cTrader account shows once its cBot runs, and can only receive', async () => {
+    await page.locator('.inspector .icon-button').click();
+    await waitForText(node(CTRADER), 'cTrader');
+    await waitForText(node(CTRADER), 'Waiting');
+    assert.equal(await node(CTRADER).locator('.port-out').count(), 0);
+    assert.equal(await node(CTRADER).locator('.port-in').count(), 1);
+  });
+
+  await step('connecting an MT5 sender to it gives it the receiver settings and its own', async () => {
+    await dragConnection(FUSION, CTRADER);
+    const dialog = page.locator('dialog[open]');
+    await dialog.waitFor();
+    await waitForText(dialog, 'Copy trades between these accounts?');
+    await dialog.locator('button', { hasText: 'Connect' }).click();
+    await waitForText(node(CTRADER), 'Copying', 20000);
+    const cfg = readCfg(CTRADER, 'receiver');
+    assert.equal(cfg.Channel, readCfg(FUSION, 'sender').Channel);
+    assert.equal(cfg.AlertEmailAddress, '');
+    assert.equal(readCfg(LITE, 'receiver').AlertEmailAddress, undefined, 'an MT5 receiver must not get a setting it doesn’t know');
+
+    await page.locator('.tabs button', { hasText: 'Receiver settings' }).click();
+    await waitForText(page.locator('.settings-groups'), '15. cTrader');
+    await page.locator('.group-head', { hasText: 'Trading hours' }).click();
+    await waitForText(page.locator('.settings-groups'), 'the time shown in cTrader');
+    await shot('15-ctrader-settings');
+  });
+
+  await step('the top bar explains how to add a cTrader account', async () => {
+    assert.ok(packagedExe || existsSync(join(appRoot, '..', 'EAs', 'TradeRelay Receiver.algo')), 'Build the cBot first: scripts\\build.ps1');
+    await page.locator('.topbar-actions button', { hasText: 'Add cTrader account' }).click();
+    const dialog = page.locator('dialog[open]');
+    await dialog.waitFor();
+    await waitForText(dialog, 'allow it full access');
+    await shot('16-add-ctrader');
+    await dialog.locator('button', { hasText: 'Install the cBot' }).click();
+    await waitForText(page.locator('.toast'), 'simulated');
   });
 
   await step('the window had no script errors', async () => {

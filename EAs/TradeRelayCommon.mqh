@@ -20,7 +20,7 @@ new ones (e.g. it was already open when the sender started, or it is still
 waiting for a s/l).
 ************************************************************************************* */
 
-#define TR_VERSION            "2.30"     // must match #property version in both EAs
+#define TR_VERSION            "2.40"     // must match #property version in both EAs, and TR_VERSION in cTrader\Core\Protocol.cs
 #define TR_PROTOCOL_VERSION   2
 #define TR_FOLDER             "TradeRelay"
 #define TR_COMMENT_PREFIX     "TR|"

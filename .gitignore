@@ -4,9 +4,12 @@ original/
 CopierReceiverFilter.*
 CopierSenderFilter.*
 
-# Build output: compiled EAs ship in GitHub releases, made by scripts\release.ps1
+# Build output: compiled EAs and the cTrader cBot ship in GitHub releases, made by scripts\release.ps1
 *.ex5
+*.algo
 releases/
+cTrader/**/bin/
+cTrader/**/obj/
 
 # The app's installer, built by "npm run dist": too big for GitHub
 /TradeRelay*.exe

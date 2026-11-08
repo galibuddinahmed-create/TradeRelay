@@ -4,7 +4,8 @@ import type { Account, AppState, Link, Role, SettingValues } from '../shared/typ
 import { StatusBadge, TradeModeTag } from './AccountNode';
 import { SettingsPanel } from './SettingsPanel';
 import {
-  displayName, eaName, formatMoney, formatPrice, formatSigned, isBuyType, isReceiver, isSender, plural, pnlClass, roleSummary, rolesInUse, tradeTypeName,
+  accountPlace, agentName, displayName, eaName, formatMoney, formatPrice, formatSigned, isBuyType, isReceiver, isSender, plural, pnlClass, roleSummary, rolesInUse,
+  tradeTypeName,
 } from './view';
 
 interface Props {
@@ -16,12 +17,38 @@ interface Props {
   onSetPaused: (key: string, paused: boolean) => void;
   onApply: (role: Role, values: SettingValues, notes: ReturnType<typeof riskyChangeNotes>) => Promise<boolean>;
   onInstall: (terminalIds: string[]) => void;
+  onInstallCtraderBot: () => void;
   onOpenTerminal: (terminalId: string) => void;
 }
 
 type Tab = 'overview' | Role;
 
-function SetupSteps({ account, role, onInstall, onOpenTerminal }: { account: Account; role: Role } & Pick<Props, 'onInstall' | 'onOpenTerminal'>) {
+// A cTrader account only ever receives, through the cBot
+function CtraderSetup({ onInstallCtraderBot }: Pick<Props, 'onInstallCtraderBot'>) {
+  return (
+    <div className="setup">
+      <h3>Start the receiver in cTrader</h3>
+      <ol>
+        <li>
+          <div>
+            <strong>Install the TradeRelay Receiver cBot</strong>
+            <p>cTrader opens it and adds it to its cBots. Skip this if it’s there already.</p>
+          </div>
+          <button className="button" onClick={onInstallCtraderBot}>Install</button>
+        </li>
+        <li>
+          <div>
+            <strong>Start it on a chart</strong>
+            <p>In cTrader, add an instance of TradeRelay Receiver on any chart, allow it full access when cTrader asks, and start it. It picks up its settings from here by itself. Leave cTrader open while it copies.</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  );
+}
+
+function SetupSteps({ account, role, onInstall, onOpenTerminal, onInstallCtraderBot }: { account: Account; role: Role } & Pick<Props, 'onInstall' | 'onOpenTerminal' | 'onInstallCtraderBot'>) {
+  if (account.platform === 'ctrader') return <CtraderSetup onInstallCtraderBot={onInstallCtraderBot} />;
   const terminal = account.terminal;
   if (!terminal) {
     return (
@@ -185,7 +212,7 @@ function SenderOverview({ account, links, state, onSelectAccount }: { account: A
   );
 }
 
-export function Inspector({ state, account, onClose, onSelectAccount, onDisconnect, onSetPaused, onApply, onInstall, onOpenTerminal }: Props) {
+export function Inspector({ state, account, onClose, onSelectAccount, onDisconnect, onSetPaused, onApply, onInstall, onInstallCtraderBot, onOpenTerminal }: Props) {
   const { links } = state;
   const roles = rolesInUse(account, links);
   const [tab, setTab] = useState<Tab>('overview');
@@ -203,6 +230,7 @@ export function Inspector({ state, account, onClose, onSelectAccount, onDisconne
   const needsSetup = roles.filter((role) => !account[role].online);
   const terminal = account.terminal;
   const live = account.receiver.online ? account.receiver.status : account.sender.online ? account.sender.status : undefined;
+  const ctraderOutdated = account.platform === 'ctrader' && !!live && state.bundledCtraderBot && !!state.bundledVersion && live.version !== state.bundledVersion;
 
   return (
     <aside className="inspector" aria-label={`${displayName(account)} details`}>
@@ -223,7 +251,7 @@ export function Inspector({ state, account, onClose, onSelectAccount, onDisconne
           </button>
         </div>
         <div className="inspector-sub">
-          <span>#{account.login}</span><span className="dot-sep" /><span>{account.server}</span>
+          <span>#{account.login}</span><span className="dot-sep" /><span>{accountPlace(account)}</span>
           <TradeModeTag mode={account.tradeMode} />
         </div>
       </header>
@@ -236,12 +264,14 @@ export function Inspector({ state, account, onClose, onSelectAccount, onDisconne
 
       {tab === 'overview' ? (
         <div className="inspector-body">
-          {needsSetup.map((role) => <SetupSteps key={role} account={account} role={role} onInstall={onInstall} onOpenTerminal={onOpenTerminal} />)}
+          {needsSetup.map((role) => <SetupSteps key={role} account={account} role={role} onInstall={onInstall} onOpenTerminal={onOpenTerminal} onInstallCtraderBot={onInstallCtraderBot} />)}
 
           {roles.length === 0 && (
             <section className="card intro">
               <h3>Not connected</h3>
-              <p>Drag from an account’s <b className="role-sender">right dot</b> to another’s <b className="role-receiver">left dot</b>. The first account’s trades are then copied to the second.</p>
+              {account.platform === 'ctrader'
+                ? <p>Drag from an MT5 account’s <b className="role-sender">right dot</b> to this account’s <b className="role-receiver">left dot</b> to copy its trades here.</p>
+                : <p>Drag from an account’s <b className="role-sender">right dot</b> to another’s <b className="role-receiver">left dot</b>. The first account’s trades are then copied to the second.</p>}
             </section>
           )}
 
@@ -255,13 +285,19 @@ export function Inspector({ state, account, onClose, onSelectAccount, onDisconne
               {live && <Row label="Equity">{formatMoney(live.equity)} {live.currency}</Row>}
               {live?.name && <Row label="Holder">{live.name}</Row>}
               {live && !live.hedging && <Row label="Margin mode" className="warn">Netting. Receivers need a hedging account</Row>}
+              {account.platform === 'ctrader' && <Row label="Platform">cTrader{account.broker ? `, ${account.broker}` : ''}</Row>}
               {terminal && <Row label="Terminal">{terminal.name}{terminal.portable ? ' (portable)' : ''}</Row>}
-              {live && <Row label="EA version">{live.version}</Row>}
+              {live && <Row label={`${agentName(account)} version`} className={ctraderOutdated ? 'warn' : undefined}>{live.version}{ctraderOutdated ? `, this app has ${state.bundledVersion}` : ''}</Row>}
             </div>
             {terminal && (
               <div className="card-actions">
                 {!terminal.running && <button className="button" onClick={() => onOpenTerminal(terminal.id)}>Open terminal</button>}
                 {terminal.eaInstall === 'outdated' && needsSetup.length === 0 && <button className="button" onClick={() => onInstall([terminal.id])}>Update EAs</button>}
+              </div>
+            )}
+            {ctraderOutdated && (
+              <div className="card-actions">
+                <button className="button" onClick={onInstallCtraderBot}>Update cBot</button>
               </div>
             )}
           </section>

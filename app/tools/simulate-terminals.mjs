@@ -1,5 +1,6 @@
-// A set of pretend MT5 terminals, for trying and testing the app without real ones. They
-// speak the same file protocol as the EAs, in a folder of their own, and place no trades.
+// A set of pretend MT5 terminals, and a pretend cTrader account running the receiver cBot,
+// for trying and testing the app without real ones. They speak the same file protocol as
+// the EAs and the cBot, in a folder of their own, and place no trades.
 //
 //   node tools/simulate-terminals.mjs <empty folder> [--attach-after=3] [--static]
 //   TRADERELAY_SANDBOX=<that folder> npm run dev
@@ -40,11 +41,15 @@ const appFolder = join(shared, 'app');
 mkdirSync(appFolder, { recursive: true });
 
 const schema = JSON.parse(readFileSync(new URL('../src/shared/schema.generated.json', import.meta.url), 'utf8'));
-const defaultsOf = (role) => Object.fromEntries(schema[role].groups.flatMap((group) => group.settings).map((s) => [s.name, s.default]));
+const defaultsOf = (role, platform = 'mt5') => Object.fromEntries(schema[role].groups.flatMap((group) => group.settings)
+  .filter((s) => !s.platform || s.platform === platform).map((s) => [s.name, s.default]));
+const version = readFileSync(new URL('../../EAs/TradeRelayCommon.mqh', import.meta.url), 'utf8').match(/#define\s+TR_VERSION\s+"([^"]+)"/)?.[1] ?? '';
 
 // Made-up accounts. One already runs a sender and a receiver from its chart's inputs, as
-// after upgrading; the others are waiting for the app.
+// after upgrading; the others are waiting for the app. The cTrader account has no terminal:
+// its cBot is already running, on a channel no sender uses yet.
 const ACCOUNTS = [
+  { platform: 'ctrader', login: '5203311', server: 'cTrader-IC Markets', company: 'IC Markets', holder: 'Simulated Trader', mode: 'demo', currency: 'USD', balance: 30000, attached: ['receiver'], inputChannel: 'ctrader-demo' },
   { id: 'A1F00D0000000000000000000000000A', folder: 'Fusion Markets MetaTrader 5', login: '510201', server: 'FusionMarkets-Demo', company: 'Fusion Markets Pty Ltd', holder: 'Simulated Trader', mode: 'demo', currency: 'USD', balance: 25000, attached: ['sender'], running: true },
   { id: 'B2F00D0000000000000000000000000B', folder: 'FTMO Global Markets MT5 Terminal', login: '531004412', server: 'FTMO-Server4', company: 'FTMO Global Markets Ltd', holder: 'Simulated Trader', mode: 'real', currency: 'USD', balance: 100000, attached: ['receiver'], running: true },
   { id: 'C3F00D0000000000000000000000000C', folder: 'LiteFinance MT5 Terminal', login: '41002233', server: 'LiteFinance-MT5-Demo', company: 'LiteFinance Global LLC', holder: 'Simulated Trader', mode: 'demo', currency: 'USD', balance: 10000, attached: [], running: false },
@@ -77,13 +82,19 @@ function readText(path) {
 
 const installRoot = join(root, 'Program Files');
 for (const account of ACCOUNTS) {
-  const dataPath = join(root, account.id);
-  account.dataPath = dataPath;
-  account.installPath = join(installRoot, account.folder);
+  account.platform ??= 'mt5';
   account.key = `${account.login}_${account.server.replace(/[^A-Za-z0-9_-]/g, '_')}`;
   account.equityDrift = 0;
   account.ea = {};
   account.closedToday = 0;
+  if (account.platform === 'ctrader') {
+    account.dataPath = '';
+    continue;
+  }
+
+  const dataPath = join(root, account.id);
+  account.dataPath = dataPath;
+  account.installPath = join(installRoot, account.folder);
   mkdirSync(join(dataPath, 'MQL5', 'Experts'), { recursive: true });
   mkdirSync(join(dataPath, 'config'), { recursive: true });
   mkdirSync(account.installPath, { recursive: true });
@@ -92,7 +103,7 @@ for (const account of ACCOUNTS) {
 }
 
 function writeRunning() {
-  const lines = ACCOUNTS.filter((account) => account.running).map((account) => join(account.installPath, 'terminal64.exe'));
+  const lines = ACCOUNTS.filter((account) => account.running && account.installPath).map((account) => join(account.installPath, 'terminal64.exe'));
   writeAtomic(join(root, 'running.txt'), lines.join('\n') + '\n');
 }
 
@@ -123,7 +134,7 @@ const paths = (account, role, kind) => join(appFolder, `${account.key}.${role}.$
 function attachEa(account, role) {
   const channel = role === 'sender' ? `sim-${account.login}` : 'main';
   account.ea[role] = {
-    values: { ...defaultsOf(role), Channel: account.inputChannel ?? 'main' },
+    values: { ...defaultsOf(role, account.platform), Channel: account.inputChannel ?? 'main' },
     text: null,
     revision: 0,
     linkedAt: 0,
@@ -154,7 +165,7 @@ function checkSettings(account, role) {
     ea.error = 'the settings file is damaged or from a different version';
     ea.idleReason = `The app's settings can't be used: ${ea.error}`;
   } else {
-    const known = defaultsOf(role);
+    const known = defaultsOf(role, account.platform);
     const unknown = Object.keys(config.values).find((name) => !(name in known));
     if (unknown) {
       ea.error = `the setting ${unknown} isn't recognised or its value is out of range; update the EAs from the app`;
@@ -167,14 +178,16 @@ function checkSettings(account, role) {
       if (!ea.values.Channel) ea.idleReason = role === 'sender' ? 'No receivers connected in the TradeRelay app' : 'Not connected to a sender in the TradeRelay app';
     }
   }
-  console.log(`${account.folder} ${role}: revision ${ea.revision}, channel "${ea.values.Channel}"${ea.error ? `, error: ${ea.error}` : ''}`);
+  console.log(`${account.folder ?? account.server} ${role}: revision ${ea.revision}, channel "${ea.values.Channel}"${ea.error ? `, error: ${ea.error}` : ''}`);
 }
 
 function writeSettingsInForce(account, role) {
   const ea = account.ea[role];
   if (ea.wroteSettings) return;
   const lines = [`TRSET|1|${ea.revision}`];
-  for (const [name, value] of Object.entries(ea.values)) lines.push(`${name}=${name.endsWith('Lots') || /Multiplier|Pips/.test(name) ? Number(value).toFixed(8) : value}`);
+  // Numbers come back with 8 decimals, as from the EAs' DoubleToString, and text as it is
+  const isNumber = (name, value) => (name.endsWith('Lots') || /Multiplier$|Pips$/.test(name)) && value !== '' && Number.isFinite(Number(value));
+  for (const [name, value] of Object.entries(ea.values)) lines.push(`${name}=${isNumber(name, value) ? Number(value).toFixed(8) : value}`);
   lines.push(`END|${ea.revision}`, '');
   writeAtomic(paths(account, role, 'settings'), lines.join('\n'));
   ea.wroteSettings = true;
@@ -185,7 +198,8 @@ function statusLines(account, role, ea, status, badge, level) {
   return [
     'TRSTATUS|1',
     `role=${role}`,
-    'version=2.20',
+    ...(account.platform === 'ctrader' ? ['platform=ctrader'] : []),
+    `version=${version}`,
     `time=${nowGmt()}`,
     'running=1',
     'followsApp=1',
@@ -367,6 +381,7 @@ function tick() {
   for (const account of ACCOUNTS) {
     for (const role of ['sender', 'receiver']) {
       if (account.ea[role]) continue;
+      if (account.platform === 'ctrader' && role === 'sender') continue;
       if (account.attached.includes(role)) {
         attachEa(account, role);
         continue;
@@ -378,7 +393,7 @@ function tick() {
       if (!pendingAttach.has(id)) pendingAttach.set(id, Date.now() + attachAfter * 1000);
       if (Date.now() >= pendingAttach.get(id)) {
         attachEa(account, role);
-        if (!account.running) {
+        if (!account.running && account.installPath) {
           account.running = true;
           runningChanged = true;
         }
@@ -393,4 +408,4 @@ function tick() {
 writeRunning();
 setInterval(tick, 1000);
 tick();
-console.log(`Simulating ${ACCOUNTS.length} terminals in ${root}`);
+console.log(`Simulating ${ACCOUNTS.filter((account) => account.installPath).length} terminals and a cTrader account in ${root}`);

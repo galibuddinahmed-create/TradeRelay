@@ -27,6 +27,7 @@ const service = new Service({
   programFiles: sandbox ? [] : [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter((folder): folder is string => !!folder),
   listRunningExes: sandbox ? listSandboxExes : listRunningTerminalExes,
   listRegisteredFolders: sandbox ? async () => [] : listRegisteredInstallFolders,
+  openPath: (path) => shell.openPath(path),
   sandbox,
 });
 
@@ -86,6 +87,7 @@ function registerHandlers(): void {
   ipcMain.handle('clearPositions', change(() => service.clearPositions()));
   ipcMain.handle('setNickname', change((key: string, nickname: string) => service.setNickname(key, nickname)));
   ipcMain.handle('installEAs', change((terminalIds: string[]) => service.installEAs(terminalIds)));
+  ipcMain.handle('installCtraderBot', () => service.installCtraderBot());
   ipcMain.handle('openTerminal', (_event, terminalId: string) => service.openTerminal(terminalId));
 }
 

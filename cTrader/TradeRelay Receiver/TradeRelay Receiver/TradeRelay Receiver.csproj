@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The TradeRelay Receiver cBot. "dotnet build -c Release" makes bin\Release\net6.0\TradeRelay Receiver.algo,
+    named after the folder above this one, as cTrader names its cBots. The receiver's logic is in ..\..\Core,
+    compiled in here and into the tests.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <RootNamespace>cAlgo.Robots</RootNamespace>
+    <!-- Don't copy the .algo into cTrader's folders: the TradeRelay app installs it -->
+    <AlgoPublish>False</AlgoPublish>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="cTrader.Automate" Version="1.0.21" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Core\**\*.cs" Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

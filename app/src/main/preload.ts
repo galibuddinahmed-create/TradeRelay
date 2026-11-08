@@ -16,6 +16,7 @@ const api: TradeRelayApi = {
   clearPositions: () => ipcRenderer.invoke('clearPositions'),
   setNickname: (key, nickname) => ipcRenderer.invoke('setNickname', key, nickname),
   installEAs: (terminalIds) => ipcRenderer.invoke('installEAs', terminalIds),
+  installCtraderBot: () => ipcRenderer.invoke('installCtraderBot'),
   openTerminal: (terminalId) => ipcRenderer.invoke('openTerminal', terminalId),
 };
 

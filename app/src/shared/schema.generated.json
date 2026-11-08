@@ -1128,6 +1128,18 @@
             "label": "Missing sender: email text"
           }
         ]
+      },
+      {
+        "title": "15. cTrader",
+        "settings": [
+          {
+            "name": "AlertEmailAddress",
+            "type": "string",
+            "default": "",
+            "label": "Email address for the email alerts (set up email in cTrader's settings first)",
+            "platform": "ctrader"
+          }
+        ]
       }
     ]
   }

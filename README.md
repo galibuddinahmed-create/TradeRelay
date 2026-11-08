@@ -1,6 +1,6 @@
 # TradeRelay
 
-A local trade copier for MetaTrader 5. **TradeRelay Sender** publishes one account's trades, and **TradeRelay Receiver** copies them into other MT5 terminals on the same PC: opens, closes, partial closes, s/l and t/p changes, and pending orders.
+A local trade copier for MetaTrader 5. **TradeRelay Sender** publishes one account's trades, and **TradeRelay Receiver** copies them into other MT5 terminals on the same PC: opens, closes, partial closes, s/l and t/p changes, and pending orders. A cBot of the same name copies them into **cTrader** accounts too.
 
 Its settings follow the FX Blue Personal Trade Copier, under the same names, so existing settings carry over. On top of that, the receiver adjusts each copy for its own costs: it moves the **stop loss further** by the extra spread it pays over the sender plus its commission, and the **take profit closer** by the extra spread. That way a copy isn't stopped out earlier, or kept from its target longer, than the original just because of costs.
 
@@ -11,7 +11,8 @@ Its settings follow the FX Blue Personal Trade Copier, under the same names, so 
 | | |
 |---|---|
 | **`TradeRelay-Setup.exe`** | **The app's installer. Double-click it once, then open TradeRelay from the Start Menu or your desktop.** Made by `npm run dist` and too big for GitHub, so it isn't in the repository: download it from [Releases](../../releases) |
-| `EAs` | TradeRelay Sender and Receiver, as source and compiled |
+| `EAs` | TradeRelay Sender and Receiver, as source and compiled, and the compiled cTrader cBot |
+| `cTrader` | The cTrader receiver cBot's source: a port of the MT5 receiver, with its tests |
 | `installer` | Installs the EAs into your terminals without the app |
 | `app` | The app's source code. You only need this to change the app |
 | `scripts` | Builds the EAs and publishes releases |
@@ -43,6 +44,24 @@ The app never touches a terminal directly. It writes each account's settings to 
 - An EA with no settings from the app keeps using its inputs, and the app shows those. The first time you change it in the app, its current settings move across as they are, keeping its channel so that it goes on managing its copies.
 - Settings go by account, not terminal. A terminal logged in to a different account shows as a different account, so a connection never starts copying to the wrong one.
 - To keep an EA out of the app's hands, turn off its `UseAppSettings` input. The app then shows it, but won't change it.
+
+## cTrader
+
+A cTrader account can receive trades from your MT5 senders, through the **TradeRelay Receiver** cBot. It runs in cTrader desktop on the same PC, reads the sender's file as the MT5 receiver does, and has every one of its settings. cTrader accounts can't send.
+
+1. Install cTrader desktop and log in to the account, if you haven't. Try it on a demo account first.
+2. In the app, click **Add cTrader account**, then **Install the cBot**. cTrader opens `TradeRelay Receiver.algo` and adds it to its cBots. Without the app, double-click the `.algo` file from a release.
+3. In cTrader, add an instance of **TradeRelay Receiver** on any chart and start it. Allow it **full access** when cTrader asks: it needs that to read the sender's file in MT5's `Common\Files` folder and to write its status beside it.
+4. The account appears in the app within a few seconds, with a cTrader tag. Drag an MT5 account's right dot onto it.
+
+Leave cTrader open while it copies, as you do MT5. What differs from the MT5 receiver:
+
+- **Trading hours and "today"** go by the time cTrader shows (its time zone setting), as cTrader has no broker server time.
+- **Email alerts** need an address in `AlertEmailAddress`, the one setting only the cTrader receiver has, and email set up in cTrader's own settings.
+- **Copies are marked** with a label, `TR<magic>|<sender id>`, instead of a magic number. The magic number is worked out from the channel as in MT5, so reconnecting the same sender takes its copies back up. A `MagicNumber` typed into cTrader's own parameters, rather than set in the app, can be at most 2,147,483,647.
+- **Its records** of what it has copied, which the MT5 receiver keeps in the terminal's global variables, are in `Common\Files\TradeRelay\ctrader`.
+- **Market orders** go in with the s/l and t/p as distances, as cTrader needs, and the exact prices are set as soon as they fill.
+- `BalanceDateForDrawdown` is typed as a date, e.g. `2026.01.31`, as cTrader has no blank date.
 
 ## Install only the EAs, without the app
 
@@ -164,7 +183,13 @@ The repository holds the source; the compiled `.ex5` files ship in releases. To 
 .\installer\install.ps1
 ```
 
-`scripts\build.ps1` compiles with MetaEditor from an MT5 terminal on the PC. The EAs' settings code in `TradeRelaySenderSettings.mqh` and `TradeRelayReceiverSettings.mqh` is generated from their inputs, as is the app's list of settings, so to add a setting, add the input and run `scripts\build.ps1`.
+`scripts\build.ps1` compiles with MetaEditor from an MT5 terminal on the PC. The EAs' settings code in `TradeRelaySenderSettings.mqh` and `TradeRelayReceiverSettings.mqh` is generated from their inputs, as are the app's list of settings and the cTrader cBot's settings and parameters, so to add a setting, add the input and run `scripts\build.ps1`.
+
+It then runs the cBot's tests and builds `TradeRelay Receiver.algo` into `EAs`, which needs the .NET SDK (`winget install Microsoft.DotNet.SDK.10`); `-SkipCtrader` leaves the cBot out. The receiver's logic is in `cTrader\Core`, a port of `TradeRelay Receiver.mq5` that keeps its sections and names, so a change to one belongs in the other. `cTrader\Tests` runs it against a simulated cTrader account, without cTrader:
+
+```powershell
+dotnet test cTrader\Tests
+```
 
 To run the app from source, with Node.js installed:
 
@@ -174,7 +199,7 @@ npm install
 npm run dev
 ```
 
-To try it without real terminals, the simulator pretends to be five of them in a folder of its own, and places no trades:
+To try it without real terminals, the simulator pretends to be five of them and a cTrader account in a folder of its own, and places no trades:
 
 ```powershell
 cd app
@@ -184,13 +209,13 @@ $env:TRADERELAY_SANDBOX = "$env:TEMP\traderelay-sim"; npm run dev
 
 `npm test` runs the unit tests, `npm run e2e` drives the real app against the simulator with real mouse input, and `npm run dist` builds `TradeRelay-Setup.exe` in the top folder, with the compiled EAs inside. Run `scripts\build.ps1` first if the EAs have changed.
 
-To publish a release, raise `#property version` in both EAs and `TR_VERSION` in `TradeRelayCommon.mqh` (all three must match), commit and push, then run:
+To publish a release, raise `#property version` in both EAs, `TR_VERSION` in `TradeRelayCommon.mqh` and `TR_VERSION` in `cTrader\Core\Protocol.cs` (all four must match), commit and push, then run:
 
 ```powershell
 .\scripts\release.ps1
 ```
 
-It builds the EAs, packages `releases\TradeRelay-v<version>.zip`, builds `TradeRelay-Setup.exe`, and publishes both as GitHub release `v<version>` from the pushed commit. `-Draft` creates a draft release to check first; `-PackageOnly` only builds them.
+It builds the EAs and the cBot, packages `releases\TradeRelay-v<version>.zip`, builds `TradeRelay-Setup.exe`, and publishes them with `TradeRelay Receiver.algo` as GitHub release `v<version>` from the pushed commit. `-Draft` creates a draft release to check first; `-PackageOnly` only builds them.
 
 | File | Contents |
 |---|---|

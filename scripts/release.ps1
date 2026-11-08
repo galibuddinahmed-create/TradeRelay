@@ -13,6 +13,8 @@
 
     The ZIP beside it installs only the EAs on another PC: the compiled EAs and
     their source, install.ps1, the Install/Uninstall launchers and the README.
+    It also holds TradeRelay Receiver.algo, the cTrader receiver, which is a release
+    asset of its own as well.
 
 .PARAMETER Draft
     Creates the release as a draft, to check on GitHub before publishing.
@@ -57,6 +59,10 @@ $commonVersion = (Select-String -Path 'EAs\TradeRelayCommon.mqh' -Pattern '#defi
 if ($commonVersion -ne $version) {
     Fail "TR_VERSION in TradeRelayCommon.mqh ($commonVersion) doesn't match the EAs' #property version ($version)."
 }
+$ctraderVersion = (Select-String -Path 'cTrader\Core\Protocol.cs' -Pattern 'TR_VERSION\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+if ($ctraderVersion -ne $version) {
+    Fail "TR_VERSION in cTrader\Core\Protocol.cs ($ctraderVersion) doesn't match the EAs' #property version ($version)."
+}
 $tag = "v$version"
 $name = "TradeRelay-$tag"
 Write-Host "TradeRelay $version" -ForegroundColor Cyan
@@ -86,6 +92,8 @@ Remove-Item $zip -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force (Join-Path $stage 'TradeRelay') | Out-Null
 Copy-Item -Path 'EAs\*' -Include '*.ex5', '*.mq5', '*.mqh' -Destination (Join-Path $stage 'TradeRelay') -ErrorAction Stop
 Copy-Item -Path 'installer\install.ps1', 'installer\Install TradeRelay.cmd', 'installer\Uninstall TradeRelay.cmd', 'README.md' -Destination $stage -ErrorAction Stop
+$algo = Join-Path $Root 'EAs\TradeRelay Receiver.algo'
+Copy-Item -Path $algo -Destination $stage -ErrorAction Stop
 
 # Windows line endings for the scripts, whatever git checked out
 Get-ChildItem $stage -Recurse -Include '*.cmd', '*.ps1' | ForEach-Object {
@@ -124,6 +132,7 @@ if (-not (Test-Path $appExe)) { Fail "TradeRelay-Setup.exe isn't at $appExe" }
 $appHash = (Get-FileHash $appExe -Algorithm SHA256).Hash.ToLower()
 Write-Host "Packaged $appExe"
 Write-Host "  SHA-256 $appHash"
+$algoHash = (Get-FileHash $algo -Algorithm SHA256).Hash.ToLower()
 
 if ($PackageOnly) { exit 0 }
 
@@ -138,6 +147,12 @@ TradeRelay finds your MT5 terminals, installs the EAs into them, and lets you co
 Windows may warn that the installer comes from an unknown publisher, as it isn't code-signed. Choose **More info**, then **Run anyway**.
 
 SHA-256 of TradeRelay-Setup.exe: ``$appHash``
+
+## cTrader
+
+To copy MT5 trades to a cTrader account, click **Add cTrader account** in the app, or download **TradeRelay Receiver.algo** below and double-click it. cTrader adds it to its cBots. Start it on a chart in the cTrader account, allow it full access when cTrader asks, and connect it in the app. cTrader has to stay open while it copies.
+
+SHA-256 of TradeRelay Receiver.algo: ``$algoHash``
 
 ## Install only the EAs, without the app
 
@@ -156,7 +171,7 @@ SHA-256 of ${name}.zip: ``$hash``
 $notesFile = Join-Path $releases "$name-notes.md"
 [IO.File]::WriteAllText($notesFile, $notes, (New-Object Text.UTF8Encoding $false))
 
-$arguments = @('release', 'create', $tag, $appExe, $zip, '--title', "TradeRelay $version", '--notes-file', $notesFile, '--target', $commit)
+$arguments = @('release', 'create', $tag, $appExe, $zip, $algo, '--title', "TradeRelay $version", '--notes-file', $notesFile, '--target', $commit)
 if ($Draft) { $arguments += '--draft' }
 gh @arguments
 if ($LASTEXITCODE -ne 0) { Fail 'Publishing the release failed.' }
