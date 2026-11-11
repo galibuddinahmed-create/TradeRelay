@@ -114,6 +114,7 @@ namespace TradeRelay
         public int LimitOrderExpirationMinutes = 200;
         public double EntryOffsetPips = 0.0;
         public double ImmediateCloseOnSlippagePips = 0.0;
+        public bool TrimLotsAfterSlippage = false;
         public int MarketOrderSlippageParameter = 9999;
         public int OrderRetries = 2;
         public int MaxSignalAgeSeconds = 0;
@@ -251,6 +252,7 @@ namespace TradeRelay
                 case "LimitOrderExpirationMinutes": {long v = Mql.StringToInteger(value); if (v < int.MinValue || v > int.MaxValue) return false; LimitOrderExpirationMinutes = (int)v; return true;}
                 case "EntryOffsetPips": EntryOffsetPips = Mql.StringToDouble(value); return true;
                 case "ImmediateCloseOnSlippagePips": ImmediateCloseOnSlippagePips = Mql.StringToDouble(value); return true;
+                case "TrimLotsAfterSlippage": TrimLotsAfterSlippage = Mql.SettingToBool(value); return true;
                 case "MarketOrderSlippageParameter": {long v = Mql.StringToInteger(value); if (v < int.MinValue || v > int.MaxValue) return false; MarketOrderSlippageParameter = (int)v; return true;}
                 case "OrderRetries": {long v = Mql.StringToInteger(value); if (v < int.MinValue || v > int.MaxValue) return false; OrderRetries = (int)v; return true;}
                 case "MaxSignalAgeSeconds": {long v = Mql.StringToInteger(value); if (v < int.MinValue || v > int.MaxValue) return false; MaxSignalAgeSeconds = (int)v; return true;}
@@ -368,6 +370,7 @@ namespace TradeRelay
             text.Append("LimitOrderExpirationMinutes=").Append(LimitOrderExpirationMinutes.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("EntryOffsetPips=").Append(Mql.DoubleToString(EntryOffsetPips, 8)).Append('\n');
             text.Append("ImmediateCloseOnSlippagePips=").Append(Mql.DoubleToString(ImmediateCloseOnSlippagePips, 8)).Append('\n');
+            text.Append("TrimLotsAfterSlippage=").Append((TrimLotsAfterSlippage ? "true" : "false")).Append('\n');
             text.Append("MarketOrderSlippageParameter=").Append(MarketOrderSlippageParameter.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("OrderRetries=").Append(OrderRetries.ToString(CultureInfo.InvariantCulture)).Append('\n');
             text.Append("MaxSignalAgeSeconds=").Append(MaxSignalAgeSeconds.ToString(CultureInfo.InvariantCulture)).Append('\n');

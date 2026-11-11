@@ -10,7 +10,7 @@ investor password.
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.40"
+#property version     "2.50"
 #property description "Publishes this account's trades to TradeRelay Receivers on the same computer."
 
 #include "TradeRelayCommon.mqh"

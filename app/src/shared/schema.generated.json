@@ -620,6 +620,12 @@
             "label": "Close a new trade straight away if it fills this many pips worse than expected (0 = off)"
           },
           {
+            "name": "TrimLotsAfterSlippage",
+            "type": "bool",
+            "default": "false",
+            "label": "[Cash risk, % risk] If a market copy fills worse than the price it was sized on, close the extra lots so it risks no more than intended"
+          },
+          {
             "name": "MarketOrderSlippageParameter",
             "type": "int",
             "default": "9999",

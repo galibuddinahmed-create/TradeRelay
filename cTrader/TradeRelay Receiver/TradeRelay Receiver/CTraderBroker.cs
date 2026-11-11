@@ -195,6 +195,51 @@ namespace cAlgo.Robots
             for (int i = 0; i < robot.Symbols.Count; i++) yield return robot.Symbols[i];
         }
 
+        // cTrader charges its commission on opening and again on closing, so a round turn is
+        // twice the rate it states, applied to 1.00 lot. Its minimum commission per trade is left
+        // out, as it only matters for small trades.
+        public double StatedCommissionPerLot(string name, out string basis)
+        {
+            basis = "";
+            Symbol symbol = FindSymbol(name);
+            if (symbol == null) return 0;
+
+            try {
+                double rate = symbol.Commission;
+                if (rate <= 0 || symbol.QuoteAsset == null || robot.Account.Asset == null) return 0;
+
+                string account = robot.Account.Asset.Name;
+                string quote = symbol.QuoteAsset.Name;
+                double price = (symbol.Bid + symbol.Ask) / 2;
+                double lotValue = symbol.LotSize * price;   // in the quote currency
+                double eachWay;                             // in the account currency
+                switch (symbol.CommissionType) {
+                    case SymbolCommissionType.UsdPerMillionUsdVolume:
+                        eachWay = robot.AssetConverter.Convert(rate * robot.AssetConverter.Convert(lotValue, quote, "USD") / 1000000, "USD", account);
+                        basis = $"{DoubleToString(rate, 2)} USD per million USD traded, each way";
+                        break;
+                    case SymbolCommissionType.UsdPerOneLot:
+                        eachWay = robot.AssetConverter.Convert(rate, "USD", account);
+                        basis = $"{DoubleToString(rate, 2)} USD a lot, each way";
+                        break;
+                    case SymbolCommissionType.PercentageOfTradingVolume:
+                        eachWay = robot.AssetConverter.Convert(lotValue * rate / 100, quote, account);
+                        basis = $"{DoubleToString(rate, 4)}% of the value traded, each way";
+                        break;
+                    case SymbolCommissionType.QuoteCurrencyPerOneLot:
+                        eachWay = robot.AssetConverter.Convert(rate, quote, account);
+                        basis = $"{DoubleToString(rate, 2)} {quote} a lot, each way";
+                        break;
+                    default:
+                        return 0;
+                }
+                return (eachWay > 0 && !double.IsInfinity(eachWay)) ? 2 * eachWay : 0;
+            } catch (Exception e) {
+                basis = e.Message;
+                return 0;
+            }
+        }
+
         private static TradeResult Failed(string error, bool retryable = false) => new TradeResult { Ok = false, Error = error, Retryable = retryable };
 
         private static TradeResult Failed(cAlgo.API.TradeResult result)

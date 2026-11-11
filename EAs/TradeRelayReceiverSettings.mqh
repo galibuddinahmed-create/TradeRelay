@@ -42,6 +42,7 @@ bool cfg_PlaceLimitOrderIfSlipped;
 int cfg_LimitOrderExpirationMinutes;
 double cfg_EntryOffsetPips;
 double cfg_ImmediateCloseOnSlippagePips;
+bool cfg_TrimLotsAfterSlippage;
 int cfg_MarketOrderSlippageParameter;
 int cfg_OrderRetries;
 int cfg_MaxSignalAgeSeconds;
@@ -154,6 +155,7 @@ void ResetSettings()
    cfg_LimitOrderExpirationMinutes = LimitOrderExpirationMinutes;
    cfg_EntryOffsetPips = EntryOffsetPips;
    cfg_ImmediateCloseOnSlippagePips = ImmediateCloseOnSlippagePips;
+   cfg_TrimLotsAfterSlippage = TrimLotsAfterSlippage;
    cfg_MarketOrderSlippageParameter = MarketOrderSlippageParameter;
    cfg_OrderRetries = OrderRetries;
    cfg_MaxSignalAgeSeconds = MaxSignalAgeSeconds;
@@ -267,6 +269,7 @@ bool SetSetting(string name, string value)
    if (name == "LimitOrderExpirationMinutes") {cfg_LimitOrderExpirationMinutes = (int)StringToInteger(value); return true;}
    if (name == "EntryOffsetPips") {cfg_EntryOffsetPips = StringToDouble(value); return true;}
    if (name == "ImmediateCloseOnSlippagePips") {cfg_ImmediateCloseOnSlippagePips = StringToDouble(value); return true;}
+   if (name == "TrimLotsAfterSlippage") {cfg_TrimLotsAfterSlippage = SettingToBool(value); return true;}
    if (name == "MarketOrderSlippageParameter") {cfg_MarketOrderSlippageParameter = (int)StringToInteger(value); return true;}
    if (name == "OrderRetries") {cfg_OrderRetries = (int)StringToInteger(value); return true;}
    if (name == "MaxSignalAgeSeconds") {cfg_MaxSignalAgeSeconds = (int)StringToInteger(value); return true;}
@@ -382,6 +385,7 @@ string SettingsText()
    text += "LimitOrderExpirationMinutes=" + IntegerToString(cfg_LimitOrderExpirationMinutes) + "\n";
    text += "EntryOffsetPips=" + DoubleToString(cfg_EntryOffsetPips, 8) + "\n";
    text += "ImmediateCloseOnSlippagePips=" + DoubleToString(cfg_ImmediateCloseOnSlippagePips, 8) + "\n";
+   text += "TrimLotsAfterSlippage=" + (cfg_TrimLotsAfterSlippage ? "true" : "false") + "\n";
    text += "MarketOrderSlippageParameter=" + IntegerToString(cfg_MarketOrderSlippageParameter) + "\n";
    text += "OrderRetries=" + IntegerToString(cfg_OrderRetries) + "\n";
    text += "MaxSignalAgeSeconds=" + IntegerToString(cfg_MaxSignalAgeSeconds) + "\n";
@@ -493,6 +497,7 @@ string SettingsText()
 #define LimitOrderExpirationMinutes cfg_LimitOrderExpirationMinutes
 #define EntryOffsetPips cfg_EntryOffsetPips
 #define ImmediateCloseOnSlippagePips cfg_ImmediateCloseOnSlippagePips
+#define TrimLotsAfterSlippage cfg_TrimLotsAfterSlippage
 #define MarketOrderSlippageParameter cfg_MarketOrderSlippageParameter
 #define OrderRetries cfg_OrderRetries
 #define MaxSignalAgeSeconds cfg_MaxSignalAgeSeconds
