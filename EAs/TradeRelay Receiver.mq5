@@ -15,7 +15,7 @@ UseCustomOrderComment, by a record kept in the terminal's global variables).
 ************************************************************************************* */
 
 #property copyright   "TradeRelay"
-#property version     "2.40"
+#property version     "2.50"
 #property description "Copies trades from a TradeRelay Sender on the same computer."
 
 #include <Trade\Trade.mqh>
@@ -111,6 +111,7 @@ input bool   PlaceLimitOrderIfSlipped         = true;          // If price has m
 input int    LimitOrderExpirationMinutes      = 200;           // Cancel that limit order after this many minutes (0 = never)
 input double EntryOffsetPips                  = 0;             // Instead of market: a stop (+) or limit (-) order this many pips from the sender's entry (0 = off)
 input double ImmediateCloseOnSlippagePips     = 0;             // Close a new trade straight away if it fills this many pips worse than expected (0 = off)
+input bool   TrimLotsAfterSlippage            = false;         // [Cash risk, % risk] If a market copy fills worse than the price it was sized on, close the extra lots so it risks no more than intended
 input int    MarketOrderSlippageParameter     = 9999;          // Most a market order may fill from the quoted price, in points
 input int    OrderRetries                     = 2;             // Retries after a requote or timeout
 input int    MaxSignalAgeSeconds              = 0;             // Skip trades the sender offered more than this many seconds ago (0 = any age)
@@ -1385,10 +1386,25 @@ void OpenCopy(SenderItem& item)
    if (senderTP > 0) SaveTPBuffer(item.id, tpBuffer, senderTP);
    ClearAttempts(key);
 
-   double fillPrice = (isMarketOrder && glTrade.ResultPrice() > 0) ? glTrade.ResultPrice() : entry;
+   double fillPrice = entry;
+   if (isMarketOrder) {
+      if (glTrade.ResultPrice() > 0) {
+         fillPrice = glTrade.ResultPrice();
+      } else if (PositionSelectByTicket(ticket)) {
+         fillPrice = PositionGetDouble(POSITION_PRICE_OPEN);
+      }
+   }
    Log(StringFormat("Copied sender trade %s as #%s: %s %s lots %s @ %s, s/l %s (sender %s), t/p %s (sender %s)", id, IdToString(ticket),
                     TypeName(orderType), DoubleToString(lots, 2), symbol, PriceText(symbol, fillPrice), PriceText(symbol, sl),
                     PriceText(symbol, senderSL), PriceText(symbol, tp), PriceText(symbol, senderTP)));
+
+   // ImmediateCloseOnSlippagePips and TrimLotsAfterSlippage: compare the fill with the price
+   // quoted when the order was sent, which the lots were worked out from
+   double slipped = isMarketOrder ? (isBuy ? fillPrice - entry : entry - fillPrice) : 0;
+   bool closeNow = (ImmediateCloseOnSlippagePips > 0 && slipped > ImmediateCloseOnSlippagePips * pip);
+   if (TrimLotsAfterSlippage && !closeNow && slipped > SymbolInfoDouble(symbol, SYMBOL_POINT) / 2) {
+      lots = TrimToRisk(item, ticket, symbol, lots, entry, fillPrice, sl);
+   }
 
    AlertInfo info;
    ZeroAlertInfo(info);
@@ -1405,16 +1421,12 @@ void OpenCopy(SenderItem& item)
    if (NewOrders_AlertOnScreen) Alert(FillTemplate(OrderOpen_ScreenAlertText, info));
    if (NewOrders_AlertByEmail) SendMail(FillTemplate(OrderOpen_EmailSubjectLine, info), FillTemplate(OrderOpen_EmailBody, info));
 
-   // ImmediateCloseOnSlippagePips: compare the fill with the price quoted when the order was sent
-   if (isMarketOrder && ImmediateCloseOnSlippagePips > 0) {
-      double slipped = isBuy ? fillPrice - entry : entry - fillPrice;
-      if (slipped > ImmediateCloseOnSlippagePips * pip) {
-         ReceiverCopy copy;
-         copy.ticket = ticket;
-         copy.isPending = false;
-         copy.symbol = symbol;
-         CloseCopy(copy, StringFormat("it filled %.1f pips worse than expected (ImmediateCloseOnSlippagePips is %.1f)", slipped / pip, ImmediateCloseOnSlippagePips));
-      }
+   if (closeNow) {
+      ReceiverCopy copy;
+      copy.ticket = ticket;
+      copy.isPending = false;
+      copy.symbol = symbol;
+      CloseCopy(copy, StringFormat("it filled %.1f pips worse than expected (ImmediateCloseOnSlippagePips is %.1f)", slipped / pip, ImmediateCloseOnSlippagePips));
    }
 }
 
@@ -1625,6 +1637,41 @@ double LossPerLot(string symbol, double entry, double sl)
    if (tickSize <= 0 || tickValue <= 0) return 0;
 
    return MathAbs(entry - sl) / tickSize * tickValue + GetCommissionPerLot(symbol, DefaultCommissionPerLot);
+}
+
+// TrimLotsAfterSlippage: a market copy filled worse than the price its lots were worked out
+// from, so at its s/l it would lose more than intended. Closes the lots it wouldn't have
+// traded had it known the fill price. Returns the lots left open.
+double TrimToRisk(SenderItem& item, ulong ticket, string symbol, double lots, double quoted, double fillPrice, double sl)
+{
+   if (LotSizing != LOTS_CASH_RISK_FIXED && LotSizing != LOTS_CASH_RISK_EQUITY && LotSizing != LOTS_CASH_RISK_BALANCE) return lots;
+   if (sl <= 0) return lots;
+
+   string why = "";
+   double fitted = CalculateLots(item, symbol, fillPrice, sl, why);
+   if (fitted <= 0) {
+      Log(StringFormat("Left #%s at %s lots although it filled worse than quoted: %s", IdToString(ticket), DoubleToString(lots, 2), why));
+      return lots;
+   }
+
+   double step = SymbolInfoDouble(symbol, SYMBOL_VOLUME_STEP);
+   if (step <= 0) step = 0.01;
+   double toClose = NormalizeDouble(MathRound((lots - fitted) / step) * step, 8);
+   if (toClose < step / 2) return lots;
+
+   glTrade.SetTypeFillingBySymbol(symbol);
+   if (!glTrade.PositionClosePartial(ticket, toClose, (ulong)MathMax(0, MarketOrderSlippageParameter)) || !TradeOK()) {
+      Problem("trim" + IdToString(ticket), "Couldn't trim #" + IdToString(ticket) + " after it filled worse than quoted: " + TradeError());
+      return lots;
+   }
+
+   // Later partial closes are in proportion to the lots left
+   GlobalVariableSet(GVName("ivol", item.id), fitted);
+
+   double pip = Pip(symbol);
+   Log(StringFormat("Trimmed #%s from %s to %s lots: it filled %.1f pips worse than the %s it was sized on (TrimLotsAfterSlippage)",
+                    IdToString(ticket), DoubleToString(lots, 2), DoubleToString(fitted, 2), MathAbs(fillPrice - quoted) / pip, PriceText(symbol, quoted)));
+   return fitted;
 }
 
 // Rounds to the volume step, and applies the broker's minimum and maximum
@@ -2651,6 +2698,7 @@ string EntryText()
       }
    }
    if (ImmediateCloseOnSlippagePips > 0) text = Joined(text, "closed if it fills " + Pips(ImmediateCloseOnSlippagePips) + " worse");
+   if (TrimLotsAfterSlippage) text = Joined(text, "lots trimmed to the risk if it fills worse");
    if (!CopyPendingOrders) text = Joined(text, "pending orders not copied");
    if (MaxSignalAgeSeconds > 0) text = Joined(text, "only signals under " + IntegerToString(MaxSignalAgeSeconds) + "s old");
    return text;

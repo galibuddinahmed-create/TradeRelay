@@ -123,6 +123,11 @@ namespace TradeRelay
         SymbolInfo GetSymbol(string name);                   // null if this account has no such symbol
         IEnumerable<string> SymbolNames();
 
+        // Round-turn commission for 1.00 lot in the account currency, as the platform states it
+        // for the symbol, or 0 if it doesn't say. basis describes it, for the log. MT5 has no
+        // such figure, so the EA relies on closed trades and DefaultCommissionPerLot.
+        double StatedCommissionPerLot(string symbol, out string basis);
+
         TradeResult OpenMarket(string symbol, int type, double lots, double sl, double tp, string comment, long magic, ulong senderId, int slippagePoints);
         TradeResult PlacePending(string symbol, int type, double lots, double price, double sl, double tp, long expiration, string comment, long magic, ulong senderId);
         TradeResult ModifyPosition(long ticket, double sl, double tp);

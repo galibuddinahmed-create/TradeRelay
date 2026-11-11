@@ -332,6 +332,7 @@ namespace TradeRelay
                 }
             }
             if (Cfg.ImmediateCloseOnSlippagePips > 0) text = Joined(text, "closed if it fills " + Pips(Cfg.ImmediateCloseOnSlippagePips) + " worse");
+            if (Cfg.TrimLotsAfterSlippage) text = Joined(text, "lots trimmed to the risk if it fills worse");
             if (!Cfg.CopyPendingOrders) text = Joined(text, "pending orders not copied");
             if (Cfg.MaxSignalAgeSeconds > 0) text = Joined(text, "only signals under " + IntegerToString(Cfg.MaxSignalAgeSeconds) + "s old");
             return text;

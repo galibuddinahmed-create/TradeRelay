@@ -61,6 +61,7 @@ Leave cTrader open while it copies, as you do MT5. What differs from the MT5 rec
 - **Copies are marked** with a label, `TR<magic>|<sender id>`, instead of a magic number. The magic number is worked out from the channel as in MT5, so reconnecting the same sender takes its copies back up. A `MagicNumber` typed into cTrader's own parameters, rather than set in the app, can be at most 2,147,483,647.
 - **Its records** of what it has copied, which the MT5 receiver keeps in the terminal's global variables, are in `Common\Files\TradeRelay\ctrader`.
 - **Market orders** go in with the s/l and t/p as distances, as cTrader needs, and the exact prices are set as soon as they fill.
+- **Commission** on a symbol with no closed trades yet is the one cTrader states for it, rather than `DefaultCommissionPerLot`, so a new account sizes its first trades right. The cBot's log shows the figure it worked out ("Commission on EURUSD: ..."), and says so if a later closed trade charged noticeably differently.
 - `BalanceDateForDrawdown` is typed as a date, e.g. `2026.01.31`, as cTrader has no blank date.
 
 ## Install only the EAs, without the app
@@ -121,7 +122,7 @@ The receiver adjusts each copy's s/l and t/p for its own costs:
 | Take profit | closer to the entry | the extra spread over the sender | `TPSpreadAdjust` |
 
 - **Extra spread** is the receiver's current spread minus the sender's, never less than zero. Either adjustment can instead use the receiver's full spread, or nothing.
-- **Commission** is converted into a price distance. It comes from the receiver's own closed trades on the symbol, or `DefaultCommissionPerLot` if there are none. It can instead be only the amount above the sender's commission, or nothing.
+- **Commission** is converted into a price distance. It comes from the receiver's own closed trades on the symbol, or `DefaultCommissionPerLot` if there are none (in cTrader, the commission cTrader states comes first). It can instead be only the amount above the sender's commission, or nothing.
 - The adjustments are **worked out once**, when a trade is copied, and kept when the sender moves its s/l or t/p (`BufferOnSenderModify`), so the copy's levels don't shift as the spread changes. A t/p is never moved past the entry.
 - **Buys and sells:** a sell's s/l and t/p trigger on the ask, which a wider spread moves; a buy's trigger on the bid, which it doesn't. The default applies the spread adjustments to both, treating the spread as a cost on every trade. `SpreadAdjustSides = Sells only` applies them only where the spread changes when the levels are hit. Commission applies to both either way.
 - The Experts tab shows the breakdown for each trade.
@@ -152,7 +153,7 @@ Both EAs' inputs are in numbered groups, in the order you'd normally set them. I
 | 2. Lot size | One sizing method and its value, then limits. Each value's description starts with the method it belongs to, e.g. **[% risk]**. | `LotSizing`, `FixedLotSize`, `LotSizeMultiplier`, `RiskFactor`, `CalculateRiskFactorFromBalance`, `EquityPerLot`, `BalancePerLot`, `CashRiskFixed`, `CashRiskPercent`, `NotionalDepositVolume`, `MinLots`, `MaxLots`, `RoundUpToBrokerMinimum`, `LotSizingAlwaysRoundDown`, `CentAccount`, `CustomLotMultipliers` |
 | 3. Stop loss and take profit | The sender's levels or your own, limits, trailing | `MirrorSLandTPChanges`, `FixedSLPips`, `FixedTPPips`, `MinSLPips`, `MaxSLPips`, `MaxTPPips`, `TrailingStopPips` |
 | 4. Spread and commission adjustments | See above | `SpreadBuffer`, `CommissionBuffer`, `TPSpreadAdjust`, `SpreadAdjustSides`, `BufferOnSenderModify`, `DefaultCommissionPerLot` |
-| 5. Entry and slippage | How a copy enters when price has moved | `TradeAllOrdersAtMarket`, `AllowSlippagePips`, `PlaceLimitOrderIfSlipped`, `LimitOrderExpirationMinutes`, `EntryOffsetPips`, `ImmediateCloseOnSlippagePips`, `MarketOrderSlippageParameter`, `OrderRetries`, `MaxSignalAgeSeconds` |
+| 5. Entry and slippage | How a copy enters when price has moved | `TradeAllOrdersAtMarket`, `AllowSlippagePips`, `PlaceLimitOrderIfSlipped`, `LimitOrderExpirationMinutes`, `EntryOffsetPips`, `ImmediateCloseOnSlippagePips`, `TrimLotsAfterSlippage`, `MarketOrderSlippageParameter`, `OrderRetries`, `MaxSignalAgeSeconds` |
 | 6. Which trades to copy | Filters | `IgnoreNewEntrySignals`, `CopyPendingOrders`, `BuySellOnly`, `PermittedSymbols`, `MinSenderLotSize`, `MaxSenderLotSize`, `IgnoreOrdersSmallerThanLots`, `IgnoreOrdersLargerThanLots`, `MaxSpreadPips`, `CheckForExistingPosition`, `InvertTrades` |
 | 7. Trading hours | Broker time, every day and per weekday, e.g. `7:15-11,14,22-2` | `IncludeTradingTimes`, `Monday_TradingTimes` to `Sunday_TradingTimes` |
 | 8. When the sender closes | Full and partial closes | `IgnoreAllExitSignals`, `PreventPartialExits`, `IgnorePartialExits`, `RequireSenderFillWithinMinutes`, `IgnoreExitSignalsForTicketIds` |
@@ -164,6 +165,8 @@ Both EAs' inputs are in numbered groups, in the order you'd normally set them. I
 | 14. Alert text | Templates using FX Blue's `{PLACEHOLDERS}` | `OrderOpen_*`, `OrderClose_*`, `NoHeartbeat_*` texts |
 
 Cash-risk sizing and `MaxCashRiskPerTrade` include the receiver's commission in the loss at the s/l.
+
+Cash-risk lots are worked out from the price quoted just before the order goes in, but a market order can fill a little worse, which on a tight s/l adds noticeably to the risk. With `TrimLotsAfterSlippage` on, a copy that fills worse has the lots it wouldn't have traded at its fill price closed straight away, so it risks no more than intended. It is off by default, as it closes part of a trade seconds after opening it, which some prop firms' rules may count against you. A copy that fills better is left as it is, risking a little less.
 
 Points to know:
 

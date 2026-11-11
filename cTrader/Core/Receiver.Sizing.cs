@@ -108,6 +108,40 @@ namespace TradeRelay
             return Math.Abs(entry - sl) / info.TickSize * info.TickValue + GetCommissionPerLot(symbol, Cfg.DefaultCommissionPerLot);
         }
 
+        // TrimLotsAfterSlippage: a market copy filled worse than the price its lots were worked out
+        // from, so at its s/l it would lose more than intended. Closes the lots it wouldn't have
+        // traded had it known the fill price. Returns the lots left open.
+        private double TrimToRisk(SenderItem item, long ticket, string symbol, double lots, double quoted, double fillPrice, double sl)
+        {
+            if (Cfg.LotSizing != ENUM_LOT_SIZING.LOTS_CASH_RISK_FIXED && Cfg.LotSizing != ENUM_LOT_SIZING.LOTS_CASH_RISK_EQUITY && Cfg.LotSizing != ENUM_LOT_SIZING.LOTS_CASH_RISK_BALANCE) return lots;
+            if (sl <= 0) return lots;
+
+            string why = "";
+            double fitted = CalculateLots(item, symbol, fillPrice, sl, ref why);
+            if (fitted <= 0) {
+                Log($"Left #{IntegerToString(ticket)} at {DoubleToString(lots, 2)} lots although it filled worse than quoted: {why}");
+                return lots;
+            }
+
+            double step = Sym(symbol).VolumeStep;
+            if (step <= 0) step = 0.01;
+            double toClose = NormalizeDouble(Math.Round((lots - fitted) / step, MidpointRounding.AwayFromZero) * step, 8);
+            if (toClose < step / 2) return lots;
+
+            TradeResult result = B.ClosePositionPartial(ticket, toClose, Math.Max(0, Cfg.MarketOrderSlippageParameter));
+            if (!result.Ok) {
+                Problem("trim" + IntegerToString(ticket), $"Couldn't trim #{IntegerToString(ticket)} after it filled worse than quoted: {result.Error}");
+                return lots;
+            }
+
+            // Later partial closes are in proportion to the lots left
+            SetRecord("ivol", item.id, fitted);
+
+            Log($"Trimmed #{IntegerToString(ticket)} from {DoubleToString(lots, 2)} to {DoubleToString(fitted, 2)} lots: it filled "
+                + $"{DoubleToString(Math.Abs(fillPrice - quoted) / Pip(symbol), 1)} pips worse than the {PriceText(symbol, quoted)} it was sized on (TrimLotsAfterSlippage)");
+            return fitted;
+        }
+
         // Rounds to the volume step, and applies the broker's minimum and maximum
         private double NormaliseLots(string symbol, double lots, bool fixedSize, ref string why)
         {
@@ -328,13 +362,14 @@ namespace TradeRelay
         private readonly Dictionary<string, (double commission, long time)> glCommission = new Dictionary<string, (double, long)>();
 
         // Round-turn commission per lot, in account currency, taken from the most recent
-        // fully-closed position on the symbol in the last 90 days. Falls back to
-        // defaultCommission. Cached for an hour.
+        // fully-closed position on the symbol in the last 90 days. Without one, it is the
+        // commission cTrader states for the symbol, and failing that defaultCommission (the EA
+        // goes straight to defaultCommission, as MT5 doesn't state commissions). Cached for an hour.
         private double GetCommissionPerLot(string symbol, double defaultCommission)
         {
             if (glCommission.TryGetValue(symbol, out var cached) && B.TimeCurrent - cached.time < 3600) return cached.commission;
 
-            double commission = defaultCommission;
+            double fromHistory = -1;
             IReadOnlyList<ClosedTrade> history = B.History(B.TimeCurrent - 90 * 86400L);
             var open = new HashSet<long>(B.Positions().Select(position => position.Ticket));
             foreach (ClosedTrade trade in history.Where(trade => trade.Symbol == symbol).OrderByDescending(trade => trade.CloseTime)) {
@@ -347,9 +382,26 @@ namespace TradeRelay
                     lots += part.Volume;
                 }
                 if (lots > 0) {
-                    commission = Math.Abs(costs) / lots;
+                    fromHistory = Math.Abs(costs) / lots;
                     break;
                 }
+            }
+
+            double stated = B.StatedCommissionPerLot(symbol, out string basis);
+            double commission;
+            if (fromHistory >= 0) {
+                commission = fromHistory;
+                // A check on how the stated commission is read, which only a real account can show
+                if (stated > 0 && Math.Abs(stated - fromHistory) > 0.25 * Math.Max(stated, fromHistory)) {
+                    LogOnce("commissioncheck" + symbol, $"Commission on {symbol}: the last closed trade charged {DoubleToString(fromHistory, 2)} {B.Currency} a lot, "
+                        + $"but cTrader states {DoubleToString(stated, 2)} ({basis}). Using the closed trade's.");
+                }
+            } else if (stated > 0) {
+                commission = stated;
+                LogOnce("commission" + symbol, $"Commission on {symbol}: {DoubleToString(stated, 2)} {B.Currency} a lot round turn, as cTrader states it ({basis}), "
+                    + "until a trade on it has closed");
+            } else {
+                commission = defaultCommission;
             }
 
             glCommission[symbol] = (commission, B.TimeCurrent);

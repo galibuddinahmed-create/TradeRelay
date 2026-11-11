@@ -139,6 +139,9 @@ namespace cAlgo.Robots
         [Parameter("Close a new trade straight away if it fills this many pips worse than expected (0 = off)", Group = "5. Entry and slippage", DefaultValue = 0)]
         public double ImmediateCloseOnSlippagePips { get; set; }
 
+        [Parameter("[Cash risk, % risk] If a market copy fills worse than the price it was sized on, close the extra lots so it risks no more than intended", Group = "5. Entry and slippage", DefaultValue = false)]
+        public bool TrimLotsAfterSlippage { get; set; }
+
         [Parameter("Most a market order may fill from the quoted price, in points", Group = "5. Entry and slippage", DefaultValue = 9999)]
         public int MarketOrderSlippageParameter { get; set; }
 
@@ -393,6 +396,7 @@ namespace cAlgo.Robots
             inputs.LimitOrderExpirationMinutes = LimitOrderExpirationMinutes;
             inputs.EntryOffsetPips = EntryOffsetPips;
             inputs.ImmediateCloseOnSlippagePips = ImmediateCloseOnSlippagePips;
+            inputs.TrimLotsAfterSlippage = TrimLotsAfterSlippage;
             inputs.MarketOrderSlippageParameter = MarketOrderSlippageParameter;
             inputs.OrderRetries = OrderRetries;
             inputs.MaxSignalAgeSeconds = MaxSignalAgeSeconds;

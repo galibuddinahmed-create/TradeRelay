@@ -57,6 +57,7 @@ public sealed class FakeBroker : IBroker
     public readonly List<(string address, string subject)> Mails = new();
     public double CommissionPerLot;           // round-turn, charged when a position closes
     public string RefuseNext;                 // the next order is refused with this error
+    public double NextFillSlippage;           // the next market order fills this much worse than the price
     private long nextTicket = 1000;
 
     public void AddSymbol(string name, int digits, double tickSize, double tickValue, double contractSize, string profitCurrency, double bid, double ask)
@@ -83,6 +84,15 @@ public sealed class FakeBroker : IBroker
 
     public IEnumerable<string> SymbolNames() => Symbols.Keys.ToList();
 
+    // The commission the platform states, by symbol
+    public readonly Dictionary<string, double> StatedCommission = new();
+
+    public double StatedCommissionPerLot(string symbol, out string basis)
+    {
+        basis = "as the test sets it";
+        return StatedCommission.TryGetValue(symbol, out double commission) ? commission : 0;
+    }
+
     private bool Refused(out TradeResult result)
     {
         result = null;
@@ -96,7 +106,9 @@ public sealed class FakeBroker : IBroker
     {
         if (Refused(out TradeResult refused)) return refused;
         SymbolInfo info = Symbols[symbol];
-        double price = type == Mql.ORDER_TYPE_BUY ? info.Ask : info.Bid;
+        double price = type == Mql.ORDER_TYPE_BUY ? info.Ask + NextFillSlippage : info.Bid - NextFillSlippage;
+        price = Math.Round(price, info.Digits);
+        NextFillSlippage = 0;
         var position = new BrokerPosition {
             Ticket = ++nextTicket, Magic = magic, SenderId = senderId, Comment = comment, Symbol = symbol, Type = type,
             Volume = lots, OpenPrice = price, SL = sl, TP = tp, OpenTime = Now,

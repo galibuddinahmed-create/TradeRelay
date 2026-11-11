@@ -146,6 +146,14 @@ namespace TradeRelay
             Log($"Copied sender trade {id} as #{IntegerToString(ticket)}: {TypeName(orderType)} {DoubleToString(lots, 2)} lots {symbol} @ {PriceText(symbol, fillPrice)}, "
                 + $"s/l {PriceText(symbol, sl)} (sender {PriceText(symbol, senderSL)}), t/p {PriceText(symbol, tp)} (sender {PriceText(symbol, senderTP)})");
 
+            // ImmediateCloseOnSlippagePips and TrimLotsAfterSlippage: compare the fill with the price
+            // quoted when the order was sent, which the lots were worked out from
+            double slipped = isMarketOrder ? (isBuy ? fillPrice - entry : entry - fillPrice) : 0;
+            bool closeNow = (Cfg.ImmediateCloseOnSlippagePips > 0 && slipped > Cfg.ImmediateCloseOnSlippagePips * pip);
+            if (Cfg.TrimLotsAfterSlippage && !closeNow && slipped > tick.Point / 2) {
+                lots = TrimToRisk(item, ticket, symbol, lots, entry, fillPrice, sl);
+            }
+
             var info = new AlertInfo {
                 ticket = ticket,
                 positionId = ticket,
@@ -161,13 +169,9 @@ namespace TradeRelay
             if (Cfg.NewOrders_AlertOnScreen) B.Alert(FillTemplate(Cfg.OrderOpen_ScreenAlertText, info));
             if (Cfg.NewOrders_AlertByEmail) SendMail(FillTemplate(Cfg.OrderOpen_EmailSubjectLine, info), FillTemplate(Cfg.OrderOpen_EmailBody, info));
 
-            // ImmediateCloseOnSlippagePips: compare the fill with the price quoted when the order was sent
-            if (isMarketOrder && Cfg.ImmediateCloseOnSlippagePips > 0) {
-                double slipped = isBuy ? fillPrice - entry : entry - fillPrice;
-                if (slipped > Cfg.ImmediateCloseOnSlippagePips * pip) {
-                    var copy = new ReceiverCopy { ticket = ticket, isPending = false, symbol = symbol };
-                    CloseCopy(copy, $"it filled {DoubleToString(slipped / pip, 1)} pips worse than expected (ImmediateCloseOnSlippagePips is {DoubleToString(Cfg.ImmediateCloseOnSlippagePips, 1)})");
-                }
+            if (closeNow) {
+                var copy = new ReceiverCopy { ticket = ticket, isPending = false, symbol = symbol };
+                CloseCopy(copy, $"it filled {DoubleToString(slipped / pip, 1)} pips worse than expected (ImmediateCloseOnSlippagePips is {DoubleToString(Cfg.ImmediateCloseOnSlippagePips, 1)})");
             }
         }
 

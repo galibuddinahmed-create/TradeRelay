@@ -34,7 +34,7 @@ namespace TradeRelay
 {
     public static class Protocol
     {
-        public const string TR_VERSION = "2.40";    // must match TR_VERSION in EAs/TradeRelayCommon.mqh
+        public const string TR_VERSION = "2.50";    // must match TR_VERSION in EAs/TradeRelayCommon.mqh
         public const int TR_PROTOCOL_VERSION = 2;
         public const int TR_APP_PROTOCOL = 1;
         public const string TR_FOLDER = "TradeRelay";
